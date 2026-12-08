@@ -50,7 +50,7 @@ Eine Progressive Web App (PWA) zum lokalen Erfassen von Körperwerten und tägli
    - Wähle unter **Source** die Option *„Deploy from a branch“*.
    - Wähle als Branch `main` (oder `master`) und als Ordner `/ (root)`.
    - Klicke auf **Save**.
-3. **Aufrufen:** Nach kurzer Bereitstellungszeit ist die App unter `https://<dein-nutzername>.github.io/<repository-name>/` erreichbar.
+3. **Aufrufen:** Nach kurzer Bereitstellungszeit ist die App unter [https://astromatz.github.io/trackapp/](https://astromatz.github.io/trackapp/) erreichbar.
 
 ---
 
