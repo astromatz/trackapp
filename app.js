@@ -65,6 +65,10 @@ document.addEventListener('DOMContentLoaded', function() {
     if (geschlechtEl) geschlechtEl.value = settings.geschlecht || '';
     if (groesseEl) groesseEl.value = settings.groesse || '';
 
+    // Wöchentliche Sicherungserinnerung
+    updateLastBackupInfo();
+    checkBackupReminder();
+
     // Initialisiere Charts/Tabellen
     updateCharts();
     updateDataTable();
@@ -1158,4 +1162,128 @@ function importExerciseCSV(event) {
     };
     reader.readAsText(file);
     event.target.value = '';
+}
+
+
+// ==========================================
+// Datensicherung (alles in einer JSON-Datei)
+// ==========================================
+var BACKUP_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function checkBackupReminder() {
+    if (measurements.length === 0 && exercises.length === 0) return;
+    var now = Date.now();
+    var lastBackup = parseInt(localStorage.getItem('lastBackup') || '0', 10);
+    var lastPrompt = parseInt(localStorage.getItem('lastBackupPrompt') || '0', 10);
+    if (now - lastBackup < BACKUP_INTERVAL_MS) return;
+    if (now - lastPrompt < BACKUP_INTERVAL_MS) return;
+    var text = lastBackup
+        ? 'Deine letzte Sicherung war am ' + new Date(lastBackup).toLocaleDateString('de-DE') + '. Möchtest du deine Daten jetzt sichern?'
+        : 'Du hast noch keine Sicherung erstellt. Wenn die App gelöscht wird, sind alle Einträge verloren. Möchtest du deine Daten jetzt sichern?';
+    document.getElementById('backupModalText').textContent = text;
+    document.getElementById('backupModal').classList.add('active');
+}
+
+function hideBackupModal() {
+    document.getElementById('backupModal').classList.remove('active');
+}
+
+function postponeBackup() {
+    localStorage.setItem('lastBackupPrompt', String(Date.now()));
+    hideBackupModal();
+}
+
+function updateLastBackupInfo() {
+    var el = document.getElementById('lastBackupInfo');
+    if (!el) return;
+    var lastBackup = parseInt(localStorage.getItem('lastBackup') || '0', 10);
+    el.textContent = lastBackup
+        ? 'Letzte Sicherung: ' + new Date(lastBackup).toLocaleDateString('de-DE')
+        : 'Noch keine Sicherung erstellt';
+}
+
+function markBackupDone() {
+    localStorage.setItem('lastBackup', String(Date.now()));
+    localStorage.setItem('lastBackupPrompt', String(Date.now()));
+    updateLastBackupInfo();
+}
+
+function createBackup() {
+    var data = {
+        app: 'gesundheitstracker',
+        version: 1,
+        erstellt: new Date().toISOString(),
+        measurements: measurements,
+        exercises: exercises,
+        settings: settings
+    };
+    var json = JSON.stringify(data, null, 2);
+    var filename = 'gesundheitstracker_sicherung_' + new Date().toISOString().split('T')[0] + '.json';
+    var file = null;
+    try { file = new File([json], filename, { type: 'application/json' }); } catch (e) { file = null; }
+
+    // Auf dem Handy: Teilen-Menü öffnen ("In Dateien sichern", iCloud, Drive, Mail ...)
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: 'Gesundheitstracker Sicherung' })
+            .then(markBackupDone)
+            .catch(function(err) {
+                if (err && err.name === 'AbortError') return; // abgebrochen: nicht als gesichert zählen
+                downloadBackup(json, filename);
+            });
+        return;
+    }
+    downloadBackup(json, filename);
+}
+
+function downloadBackup(json, filename) {
+    var blob = new Blob([json], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+    markBackupDone();
+}
+
+function restoreBackup(event) {
+    var file = event.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function(e) {
+        var data;
+        try { data = JSON.parse(e.target.result); } catch (err) { data = null; }
+        if (!data || data.app !== 'gesundheitstracker' || !Array.isArray(data.measurements) || !Array.isArray(data.exercises)) {
+            alert('Das ist keine gültige Sicherungsdatei.');
+            event.target.value = '';
+            return;
+        }
+        var haveDates = {};
+        measurements.forEach(function(m) { haveDates[m.datum] = true; });
+        var newM = data.measurements.filter(function(m) { return m && m.datum && !haveDates[m.datum]; });
+        var haveIds = {};
+        exercises.forEach(function(x) { haveIds[x.id] = true; });
+        var newE = data.exercises.filter(function(x) { return x && x.id && !haveIds[x.id]; });
+
+        measurements = measurements.concat(newM);
+        exercises = exercises.concat(newE);
+        localStorage.setItem('measurements', JSON.stringify(measurements));
+        localStorage.setItem('exercises', JSON.stringify(exercises));
+
+        if (data.settings && !settings.geschlecht && !settings.groesse) {
+            settings = data.settings;
+            localStorage.setItem('settings', JSON.stringify(settings));
+            var g = document.getElementById('geschlecht'); if (g) g.value = settings.geschlecht || '';
+            var h = document.getElementById('groesse'); if (h) h.value = settings.groesse || '';
+        }
+
+        updateCharts();
+        updateDataTable();
+        updateExerciseDataTable();
+        event.target.value = '';
+        alert('Wiederhergestellt: ' + newM.length + ' Messungen und ' + newE.length + ' Trainings ergänzt.');
+    };
+    reader.readAsText(file);
 }

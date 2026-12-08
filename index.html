@@ -831,6 +831,18 @@ input[type="file"] {
       <button class="btn btn-secondary" onclick="saveSettings()">Speichern</button>
 
       <div class="info-box" style="margin-top: 20px;">
+        <strong>Datensicherung:</strong><br>
+        Sichert alle Messungen, Trainings und Einstellungen in einer Datei. Wiederherstellen ergänzt fehlende Einträge, vorhandene bleiben erhalten.
+        <div id="lastBackupInfo" style="margin-top: 6px; color: #667eea;"></div>
+      </div>
+
+      <div class="export-buttons">
+        <button class="btn btn-secondary" onclick="createBackup()">Sicherung erstellen</button>
+        <button class="btn btn-secondary" onclick="document.getElementById('backupFile').click()">Wiederherstellen</button>
+        <input type="file" id="backupFile" accept=".json,application/json" style="display:none;" onchange="restoreBackup(event)">
+      </div>
+
+      <div class="info-box" style="margin-top: 20px;">
         <strong>Daten löschen:</strong><br>
         Alle gespeicherten Messungen und Trainingsdaten werden unwiderruflich gelöscht.
       </div>
@@ -838,7 +850,7 @@ input[type="file"] {
       <button class="btn btn-secondary" style="background: #fee; color: #ef4444;" onclick="showDeleteModal()">Alle Daten löschen</button>
     </div>
 
-    <div class="version-label">Version 8</div>
+    <div class="version-label">Version 9</div>
   </div>
 </div>
 
@@ -855,6 +867,17 @@ input[type="file"] {
 </div>
 
 <!-- Edit Measurement Modal -->
+<div id="backupModal" class="modal">
+  <div class="modal-content" style="max-width: 400px;">
+    <h3>💾 Datensicherung</h3>
+    <p id="backupModalText">Deine letzte Sicherung ist über eine Woche her. Möchtest du deine Daten jetzt sichern?</p>
+    <div class="modal-buttons">
+      <button class="modal-btn-cancel" onclick="postponeBackup()">Später</button>
+      <button class="modal-btn-delete" style="background: #667eea;" onclick="hideBackupModal(); createBackup();">Ja, sichern</button>
+    </div>
+  </div>
+</div>
+
 <div id="editModal" class="modal">
   <div class="modal-content" style="max-width: 450px;">
     <h2 style="color: #667eea; margin-bottom: 20px;">Messung bearbeiten</h2>
