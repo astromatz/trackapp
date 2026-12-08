@@ -24,6 +24,12 @@
   box-sizing: border-box;
 }
 
+/* Verhindert iOS-Doppeltipp-Zoom bei schnellem Tippen auf Buttons */
+button,
+.btn {
+  touch-action: manipulation;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
