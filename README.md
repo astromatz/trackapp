@@ -30,7 +30,7 @@ Eine Progressive Web App (PWA) zum lokalen Erfassen von Körperwerten und tägli
 ## 📱 Installation als App
 
 ### Auf dem iPhone (Safari)
-1. Rufe deine GitHub-Pages-URL in **Safari** auf.
+1. Rufe deine GitHub-Pages-URL in **Safari** auf. https://astromatz.github.io/trackapp/
 2. Tippe unten in der Menüleiste auf das **Teilen-Symbol** (Viereck mit Pfeil nach oben).
 3. Scrolle im Menü nach unten und wähle **„Zum Home-Bildschirm“**.
 4. Bestätige mit **„Hinzufügen“**. Die App startet danach im Vollbildmodus ohne Browserleisten.
