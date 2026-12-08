@@ -790,6 +790,17 @@ function renderMonthGroups(items, headHtml, rowFn, metaFn) {
     }).join('');
 }
 
+function isValidPct(v) {
+    return typeof v === 'number' && !isNaN(v);
+}
+
+// Gemessener Wert normal, fortgeschriebener Wert grau, sonst '-'
+function pctCell(value, carriedValue) {
+    if (isValidPct(value)) return value.toFixed(1) + '%';
+    if (isValidPct(carriedValue)) return '<span class="carried-value" title="Fortgeschrieben vom letzten Messwert">' + carriedValue.toFixed(1) + '%</span>';
+    return '-';
+}
+
 function noDataInRange() {
     return '<div class="no-data">Keine Einträge im gewählten Zeitraum</div>';
 }
@@ -806,14 +817,24 @@ function updateDataTable() {
         return;
     }
 
+    // Fehlende Muskel-/Fettwerte mit dem letzten bekannten Wert fortschreiben (wie in den Diagrammen)
+    var carried = {};
+    var lastMuskel = null, lastFett = null;
+    measurements.slice().sort(function(a, b) { return new Date(a.datum) - new Date(b.datum); }).forEach(function(m) {
+        if (isValidPct(m.muskelanteil)) lastMuskel = m.muskelanteil;
+        if (isValidPct(m.fettanteil)) lastFett = m.fettanteil;
+        carried[m.datum] = { muskel: lastMuskel, fett: lastFett };
+    });
+
     var sortedData = filterByRange(measurements.slice().sort(function(a, b) { return new Date(b.datum) - new Date(a.datum); }));
     if (sortedData.length === 0) { container.innerHTML = noDataInRange(); return; }
 
     container.innerHTML = renderMonthGroups(sortedData,
         '<th>Datum</th><th>Gewicht</th><th>Muskel</th><th>Fett</th><th>BMI</th><th>Aktion</th>',
         function(m) {
-            var muskelStr = (m.muskelanteil !== null && m.muskelanteil !== undefined && !isNaN(m.muskelanteil)) ? m.muskelanteil.toFixed(1) + '%' : '-';
-            var fettStr = (m.fettanteil !== null && m.fettanteil !== undefined && !isNaN(m.fettanteil)) ? m.fettanteil.toFixed(1) + '%' : '-';
+            var c = carried[m.datum] || {};
+            var muskelStr = pctCell(m.muskelanteil, c.muskel);
+            var fettStr = pctCell(m.fettanteil, c.fett);
             return '<tr>' +
                 '<td>' + formatDateFull(m.datum) + '</td>' +
                 '<td>' + m.gewicht.toFixed(1) + ' kg</td>' +
