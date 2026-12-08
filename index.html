@@ -250,6 +250,21 @@ input[type="date"] {
   border-radius: 5px;
 }
 
+
+.data-switch { display: flex; gap: 6px; background: #e0e7ff; padding: 4px; border-radius: 12px; margin: 10px 0; }
+.data-switch-btn { flex: 1; border: none; background: transparent; padding: 10px; border-radius: 9px; font-weight: 600; color: #667eea; cursor: pointer; font-size: 14px; }
+.data-switch-btn.active { background: #667eea; color: white; }
+.range-filter { display: flex; gap: 6px; margin-bottom: 10px; }
+.range-btn { flex: 1; border: 1px solid #c7d2fe; background: white; color: #667eea; padding: 6px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+.range-btn.active { background: #667eea; color: white; border-color: #667eea; }
+.month-group { margin-top: 10px; border: 1px solid #e0e7ff; border-radius: 10px; overflow: hidden; }
+.month-group summary { list-style: none; cursor: pointer; padding: 10px 12px; background: #eef2ff; font-size: 13px; font-weight: 600; color: #4c51bf; display: flex; justify-content: space-between; }
+.month-group summary::-webkit-details-marker { display: none; }
+.month-group summary::before { content: '▸'; margin-right: 6px; }
+.month-group[open] summary::before { content: '▾'; }
+.month-group summary .month-meta { font-weight: normal; color: #667eea; font-size: 12px; margin-left: auto; }
+.month-group .data-table { margin-top: 0; }
+
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -760,25 +775,34 @@ input[type="file"] {
     <div id="daten" class="tab-content">
       <h2>Historische Daten</h2>
 
-      <h3>Gewichtsdaten</h3>
-      <div class="export-buttons">
-        <button class="btn btn-secondary" onclick="exportCSV()">Export</button>
-        <button class="btn btn-secondary" onclick="document.getElementById('csvFile').click()">Import</button>
-        <input type="file" id="csvFile" accept=".csv" onchange="importCSV(event)">
+      <div class="data-switch">
+        <button id="switchGewicht" class="data-switch-btn active" onclick="switchDataView('gewicht')">Gewicht</button>
+        <button id="switchTraining" class="data-switch-btn" onclick="switchDataView('training')">Training</button>
       </div>
 
-      <div id="dataTableContainer"></div>
-
-      <hr class="section-divider">
-
-      <h3>Trainingsdaten</h3>
-      <div class="export-buttons">
-        <button class="btn btn-secondary" onclick="exportExerciseCSV()">Export</button>
-        <button class="btn btn-secondary" onclick="document.getElementById('exerciseCsvFile').click()">Import</button>
-        <input type="file" id="exerciseCsvFile" accept=".csv" onchange="importExerciseCSV(event)">
+      <div class="range-filter">
+        <button class="range-btn active" data-range="30" onclick="setDataRange(30)">30 Tage</button>
+        <button class="range-btn" data-range="90" onclick="setDataRange(90)">3 Monate</button>
+        <button class="range-btn" data-range="0" onclick="setDataRange(0)">Alle</button>
       </div>
 
-      <div id="exerciseTableContainer"></div>
+      <div id="dataViewGewicht">
+        <div class="export-buttons">
+          <button class="btn btn-secondary" onclick="exportCSV()">Export</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('csvFile').click()">Import</button>
+          <input type="file" id="csvFile" accept=".csv" onchange="importCSV(event)">
+        </div>
+        <div id="dataTableContainer"></div>
+      </div>
+
+      <div id="dataViewTraining" style="display:none;">
+        <div class="export-buttons">
+          <button class="btn btn-secondary" onclick="exportExerciseCSV()">Export</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('exerciseCsvFile').click()">Import</button>
+          <input type="file" id="exerciseCsvFile" accept=".csv" onchange="importExerciseCSV(event)">
+        </div>
+        <div id="exerciseTableContainer"></div>
+      </div>
     </div>
 
     <!-- ===== EINSTELLUNGEN TAB ===== -->
@@ -813,7 +837,7 @@ input[type="file"] {
       <button class="btn btn-secondary" style="background: #fee; color: #ef4444;" onclick="showDeleteModal()">Alle Daten löschen</button>
     </div>
 
-    <div class="version-label">Version 6</div>
+    <div class="version-label">Version 7</div>
   </div>
 </div>
 

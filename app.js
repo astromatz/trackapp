@@ -738,6 +738,62 @@ function getHealthyFatRange() {
     return settings.geschlecht === 'mann' ? { min: 10, max: 20 } : { min: 18, max: 28 };
 }
 
+
+// ==========================================
+// Daten-Ansicht: Umschalter, Zeitraum, Monatsgruppen
+// ==========================================
+var dataRangeDays = 30;
+var MONATE = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+
+function switchDataView(view) {
+    document.getElementById('dataViewGewicht').style.display = view === 'gewicht' ? '' : 'none';
+    document.getElementById('dataViewTraining').style.display = view === 'training' ? '' : 'none';
+    document.getElementById('switchGewicht').classList.toggle('active', view === 'gewicht');
+    document.getElementById('switchTraining').classList.toggle('active', view === 'training');
+}
+
+function setDataRange(days) {
+    dataRangeDays = days;
+    document.querySelectorAll('.range-btn').forEach(function(b) {
+        b.classList.toggle('active', parseInt(b.getAttribute('data-range'), 10) === days);
+    });
+    updateDataTable();
+    updateExerciseDataTable();
+}
+
+function filterByRange(items) {
+    if (!dataRangeDays) return items;
+    var cutoff = new Date();
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - dataRangeDays);
+    return items.filter(function(x) { return new Date(x.datum) >= cutoff; });
+}
+
+// items müssen absteigend sortiert sein. Der neueste Monat ist aufgeklappt.
+function renderMonthGroups(items, headHtml, rowFn, metaFn) {
+    var groups = [];
+    items.forEach(function(x) {
+        var d = new Date(x.datum);
+        var key = d.getFullYear() + '-' + d.getMonth();
+        var g = groups.length ? groups[groups.length - 1] : null;
+        if (!g || g.key !== key) {
+            g = { key: key, label: MONATE[d.getMonth()] + ' ' + d.getFullYear(), items: [] };
+            groups.push(g);
+        }
+        g.items.push(x);
+    });
+    return groups.map(function(g, i) {
+        return '<details class="month-group"' + (i === 0 ? ' open' : '') + '>' +
+            '<summary>' + g.label + '<span class="month-meta">' + metaFn(g.items) + '</span></summary>' +
+            '<table class="data-table"><thead><tr>' + headHtml + '</tr></thead><tbody>' +
+            g.items.map(rowFn).join('') + '</tbody></table></details>';
+    }).join('');
+}
+
+function noDataInRange() {
+    return '<div class="no-data">Keine Einträge im gewählten Zeitraum</div>';
+}
+
 // ==========================================
 // Daten-Tabelle (Gewicht)
 // ==========================================
@@ -750,29 +806,29 @@ function updateDataTable() {
         return;
     }
 
-    var sortedData = measurements.slice().sort(function(a, b) { return new Date(b.datum) - new Date(a.datum); });
+    var sortedData = filterByRange(measurements.slice().sort(function(a, b) { return new Date(b.datum) - new Date(a.datum); }));
+    if (sortedData.length === 0) { container.innerHTML = noDataInRange(); return; }
 
-    var html = '<table class="data-table"><thead><tr>' +
-        '<th>Datum</th><th>Gewicht</th><th>Muskel</th><th>Fett</th><th>BMI</th><th>Aktion</th>' +
-        '</tr></thead><tbody>';
-
-    sortedData.forEach(function(m) {
-        var muskelStr = (m.muskelanteil !== null && m.muskelanteil !== undefined && !isNaN(m.muskelanteil)) ? m.muskelanteil.toFixed(1) + '%' : '-';
-        var fettStr = (m.fettanteil !== null && m.fettanteil !== undefined && !isNaN(m.fettanteil)) ? m.fettanteil.toFixed(1) + '%' : '-';
-        html += '<tr>' +
-            '<td>' + formatDateFull(m.datum) + '</td>' +
-            '<td>' + m.gewicht.toFixed(1) + ' kg</td>' +
-            '<td>' + muskelStr + '</td>' +
-            '<td>' + fettStr + '</td>' +
-            '<td>' + m.bmi.toFixed(1) + '</td>' +
-            '<td>' +
-                '<button class="edit-btn" onclick="editMeasurement(\'' + m.datum + '\')" >✏️</button>' +
-                '<button class="delete-btn" onclick="deleteMeasurement(\'' + m.datum + '\')" >🗑️</button>' +
-            '</td></tr>';
-    });
-
-    html += '</tbody></table>';
-    container.innerHTML = html;
+    container.innerHTML = renderMonthGroups(sortedData,
+        '<th>Datum</th><th>Gewicht</th><th>Muskel</th><th>Fett</th><th>BMI</th><th>Aktion</th>',
+        function(m) {
+            var muskelStr = (m.muskelanteil !== null && m.muskelanteil !== undefined && !isNaN(m.muskelanteil)) ? m.muskelanteil.toFixed(1) + '%' : '-';
+            var fettStr = (m.fettanteil !== null && m.fettanteil !== undefined && !isNaN(m.fettanteil)) ? m.fettanteil.toFixed(1) + '%' : '-';
+            return '<tr>' +
+                '<td>' + formatDateFull(m.datum) + '</td>' +
+                '<td>' + m.gewicht.toFixed(1) + ' kg</td>' +
+                '<td>' + muskelStr + '</td>' +
+                '<td>' + fettStr + '</td>' +
+                '<td>' + m.bmi.toFixed(1) + '</td>' +
+                '<td>' +
+                    '<button class="edit-btn" onclick="editMeasurement(\'' + m.datum + '\')" >✏️</button>' +
+                    '<button class="delete-btn" onclick="deleteMeasurement(\'' + m.datum + '\')" >🗑️</button>' +
+                '</td></tr>';
+        },
+        function(list) {
+            var avg = list.reduce(function(s, m) { return s + m.gewicht; }, 0) / list.length;
+            return list.length + ' Einträge · Ø ' + avg.toFixed(1) + ' kg';
+        });
 }
 
 function deleteMeasurement(datum) {
@@ -796,31 +852,32 @@ function updateExerciseDataTable() {
         return;
     }
 
-    var sorted = exercises.slice().sort(function(a, b) {
+    var sorted = filterByRange(exercises.slice().sort(function(a, b) {
         var dateCompare = new Date(b.datum) - new Date(a.datum);
         if (dateCompare !== 0) return dateCompare;
         return new Date(b.zeitstempel) - new Date(a.zeitstempel);
-    });
+    }));
+    if (sorted.length === 0) { container.innerHTML = noDataInRange(); return; }
 
-    var html = '<table class="data-table"><thead><tr>' +
-        '<th>Datum</th><th>Übung</th><th>Wdh.</th><th>Uhrzeit</th><th>Aktion</th>' +
-        '</tr></thead><tbody>';
-
-    sorted.forEach(function(e) {
-        var typLabel = e.typ === 'liegestuetze' ? '💪 Liegst.' : '🦵 Knieb.';
-        html += '<tr>' +
-            '<td>' + formatDateFull(e.datum) + '</td>' +
-            '<td>' + typLabel + '</td>' +
-            '<td>' + e.wiederholungen + '</td>' +
-            '<td>' + formatTime(e.zeitstempel) + '</td>' +
-            '<td>' +
-                '<button class="edit-btn" onclick="editExercise(\'' + e.id + '\')" >✏️</button>' +
-                '<button class="delete-btn" onclick="deleteExercise(\'' + e.id + '\')" >🗑️</button>' +
-            '</td></tr>';
-    });
-
-    html += '</tbody></table>';
-    container.innerHTML = html;
+    container.innerHTML = renderMonthGroups(sorted,
+        '<th>Datum</th><th>Übung</th><th>Wdh.</th><th>Uhrzeit</th><th>Aktion</th>',
+        function(e) {
+            var typLabel = e.typ === 'liegestuetze' ? '💪 Liegst.' : '🦵 Knieb.';
+            return '<tr>' +
+                '<td>' + formatDateFull(e.datum) + '</td>' +
+                '<td>' + typLabel + '</td>' +
+                '<td>' + e.wiederholungen + '</td>' +
+                '<td>' + formatTime(e.zeitstempel) + '</td>' +
+                '<td>' +
+                    '<button class="edit-btn" onclick="editExercise(\'' + e.id + '\')" >✏️</button>' +
+                    '<button class="delete-btn" onclick="deleteExercise(\'' + e.id + '\')" >🗑️</button>' +
+                '</td></tr>';
+        },
+        function(list) {
+            var l = 0, k = 0;
+            list.forEach(function(e) { if (e.typ === 'liegestuetze') l += e.wiederholungen; else k += e.wiederholungen; });
+            return '💪 ' + l + ' · 🦵 ' + k;
+        });
 }
 
 // ==========================================
