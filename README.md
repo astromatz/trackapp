@@ -21,6 +21,7 @@ Eine Progressive Web App (PWA) zum lokalen Erfassen von Körperwerten und tägli
 
 ### 💾 Datenmanagement & Privatsphäre
 - **100 % lokal (Datenschutz):** Alle Daten verbleiben ausschließlich im `localStorage` deines Browsers. Es findet keine Übertragung an externe Server oder Clouds statt.
+- **Keine fremden Server:** Die App verbindet sich nur mit GitHub, wo sie gehostet ist. GitHub sieht dabei wie jeder Hoster die IP-Adresse. Die Diagramm-Bibliothek liegt im Repo und wird nicht von einem CDN geladen.
 - **Getrennte Datenhaltung:** Trainingsdaten (`exercises`) und Messwerte (`measurements`) werden unabhängig voneinander verwaltet, sodass historische Gewichtsdaten unberührt bleiben.
 - **CSV-Import & CSV-Export:** Getrennter Datenexport und -import im CSV-Format zur Datensicherung oder für Analysen in Tabellenkalkulationen.
 - **Offline-Fähigkeit:** Dank Service Worker voll funktionsfähig ohne aktive Internetverbindung.
@@ -61,6 +62,7 @@ trackapp/
 ├── index.html        # Hauptansicht mit den Tabs: Gewicht, Training, Ergebnisse, Daten, Einstellungen
 ├── app.js            # Logik für Berechnungen, Diagramme, LocalStorage und CSV-Handling
 ├── sw.js             # Service Worker für Caching und Offline-Betrieb
+├── lib/              # Chart.js 3.9.1 (Diagramme) mit Lizenztext
 ├── manifest.json     # PWA-Manifest (App-Metadaten, Standalone-Modus, Icons)
 ├── README.md         # Projektdokumentation
 ├── icon-120.png      # App-Icon (120x120)
@@ -68,3 +70,10 @@ trackapp/
 ├── icon-180.png      # App-Icon für iOS Apple Touch Icon (180x180)
 ├── icon-192.png      # PWA-Icon Android (192x192)
 └── icon-512.png      # PWA-Icon hochauflösend (512x512)
+```
+
+---
+
+## 📄 Verwendete Bibliothek
+
+Chart.js 3.9.1, MIT-Lizenz (siehe `lib/LICENSE-chart.js.txt`).
