@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gesundheitstracker-v10';
+const CACHE_NAME = 'gesundheitstracker-v11';
 const urlsToCache = [
   './',
   './index.html',
@@ -6,7 +6,7 @@ const urlsToCache = [
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
-  'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js'
+  './lib/chart-3.9.1.min.js'
 ];
 
 // Installation
