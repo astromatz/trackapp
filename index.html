@@ -124,6 +124,8 @@ svg.i { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-widt
 .seg { display: flex; gap: 2px; background: var(--seg); border-radius: 12px; padding: 3px; margin-bottom: 12px; }
 .seg button { flex: 1; min-width: 0; min-height: 40px; border-radius: 10px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .seg button.active { background: var(--raised); box-shadow: 0 1px 4px rgba(0,0,0,.14); }
+/* sechs Knöpfe: Breite nach Textlänge, damit auch schmale iPhones passen */
+.seg .time-btn { flex: 1 1 auto; font-size: clamp(12px, 3.6vw, 14px); padding: 0 2px; }
 .custom-range { display: none; }
 .custom-range.active { display: block; }
 .custom-range label { font-size: 14px; color: var(--muted); }
@@ -256,6 +258,7 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
       <button class="time-btn active" data-days="7" onclick="setTimeRange(7)">7 Tage</button>
       <button class="time-btn" data-days="30" onclick="setTimeRange(30)">30 Tage</button>
       <button class="time-btn" data-days="90" onclick="setTimeRange(90)">3 Mon.</button>
+      <button class="time-btn" data-days="ytd" id="ytdBtn" onclick="setTimeRange('ytd')">Jahr</button>
       <button class="time-btn" data-days="365" onclick="setTimeRange(365)">1 Jahr</button>
       <button class="time-btn" id="customBtn" onclick="toggleCustomRange()">Eigene</button>
     </div>
@@ -333,7 +336,7 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
       <button class="btn hidden" id="legacyBtn" style="margin-top:8px" onclick="importLegacy()">Alte App-Daten prüfen</button>
     </div>
     <button class="btn btn-danger" style="margin-top:12px" onclick="showDeleteModal()">Alle Daten löschen</button>
-    <div class="version-label">Version 11</div>
+    <div class="version-label">Version 12</div>
   </section>
 </div>
 
