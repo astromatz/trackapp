@@ -81,7 +81,7 @@ trackapp/
 
 ## 🔧 Technische Hinweise
 
-- Aktuell: Version 12, Cache `gesundheitstracker-v13` (`sw.js`). Bei jeder Änderung beide Nummern erhöhen.
+- Aktuell: Version 13, Cache `gesundheitstracker-v14` (`sw.js`). Bei jeder Änderung beide Nummern erhöhen.
 - Die Schlüssel im `localStorage` (`measurements`, `exercises`, `settings`, `lastBackup`, `lastBackupPrompt`) nicht umbenennen, sonst sind die Daten weg.
 - Hanteltraining: Typ `hanteltraining`, `wiederholungen` ist die Zahl der Einheiten. Versionen bis 10 zeigen solche Einträge als Kniebeugen an.
 

@@ -84,6 +84,7 @@ svg.i { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-widt
 .btn { width: 100%; min-height: 50px; padding: 0 14px; border-radius: 14px; font-size: 17px; font-weight: 700; background: var(--fill); }
 .btn-main { background: var(--cb, var(--k-btn)); color: #fff; }
 .c-h .btn-main { background: var(--h); color: #1C1C1E; }
+#exportBtn { font-size: 15px; padding: 0 6px; }
 .btn-danger { color: var(--danger); }
 .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
@@ -314,10 +315,10 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
     <div id="dataViewGewicht"><div id="dataTableContainer"></div></div>
     <div id="dataViewTraining" class="hidden"><div id="exerciseTableContainer"></div></div>
     <div class="btn-row">
-      <button class="btn" onclick="exportCurrentCSV()">CSV-Export</button>
+      <button class="btn" id="exportBtn" onclick="exportCurrentCSV()">Gewicht exportieren</button>
       <button class="btn" onclick="document.getElementById('importFile').click()">Import</button>
     </div>
-    <p class="hint" style="margin-top:10px">Der Import erkennt Gewichts-CSV, Trainings-CSV und Sicherungsdateien selbst. Vor dem Speichern siehst du, was übernommen wird.</p>
+    <p class="hint" style="margin-top:10px">Der Import erkennt Gewichts-CSV, Trainings-CSV und Sicherungsdateien selbst. Eine CSV enthält immer nur Gewicht oder nur Training, die Sicherungsdatei beides. Vor dem Speichern siehst du, was übernommen wird.</p>
   </section>
 
   <!-- ===== EINSTELLUNGEN ===== -->
@@ -336,7 +337,7 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
       <button class="btn hidden" id="legacyBtn" style="margin-top:8px" onclick="importLegacy()">Alte App-Daten prüfen</button>
     </div>
     <button class="btn btn-danger" style="margin-top:12px" onclick="showDeleteModal()">Alle Daten löschen</button>
-    <div class="version-label">Version 12</div>
+    <div class="version-label">Version 13</div>
   </section>
 </div>
 

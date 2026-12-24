@@ -160,6 +160,8 @@ function formatTime(ts) {
     return pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
 function isNum(v) { return typeof v === 'number' && isFinite(v); }
+// Muskel- und Fettanteil: ältere Einträge enthalten 0 für "nicht gemessen"
+function hasPct(v) { return isNum(v) && v > 0; }
 function round1(v) { return Math.round(v * 10) / 10; }
 function de(v) { return isNum(v) ? v.toFixed(1).replace('.', ',') : '–'; }
 function numDe(v) { return String(v).replace('.', ','); }
@@ -215,7 +217,7 @@ function loadWeightForm() {
     $('gewicht-input').value = g === null ? '' : g % 1 ? numDe(g) : de(g);
     [['muskelanteil', 'muskelanteil'], ['fettanteil', 'fettanteil']].forEach(function(f) {
         var last = lastBefore(f[1], datum);
-        $(f[0]).value = m && isNum(m[f[1]]) ? numDe(m[f[1]]) : '';
+        $(f[0]).value = m && hasPct(m[f[1]]) ? numDe(m[f[1]]) : '';
         $(f[0]).placeholder = last ? de(last[f[1]]) : '–';
     });
     updateWeightMeta();
@@ -238,6 +240,8 @@ function stepWeight(delta) {
 // Prüft Formularwerte. Gibt eine Messung zurück oder zeigt den Grund.
 function readMeasurement(datumId, gewichtId, muskelId, fettId) {
     var datum = $(datumId).value, g = parseNum($(gewichtId).value), m = parseNum($(muskelId).value), f = parseNum($(fettId).value);
+    if (m === 0) m = null;
+    if (f === 0) f = null;
     if (!datum) { toast('Bitte ein Datum wählen.'); return null; }
     if (!(g >= 20 && g <= 400)) { toast('Bitte ein Gewicht zwischen 20 und 400 kg eingeben.'); return null; }
     if ((m !== null && !(m > 0 && m < 100)) || (f !== null && !(f > 0 && f < 100))) { toast('Muskel- und Fettanteil bitte in Prozent eingeben.'); return null; }
@@ -261,8 +265,8 @@ function editMeasurement(datum) {
     editingDate = datum;
     $('editDatum').value = m.datum;
     $('editGewicht').value = numDe(m.gewicht);
-    $('editMuskelanteil').value = isNum(m.muskelanteil) ? numDe(m.muskelanteil) : '';
-    $('editFettanteil').value = isNum(m.fettanteil) ? numDe(m.fettanteil) : '';
+    $('editMuskelanteil').value = hasPct(m.muskelanteil) ? numDe(m.muskelanteil) : '';
+    $('editFettanteil').value = hasPct(m.fettanteil) ? numDe(m.fettanteil) : '';
     $('editModal').classList.add('active');
 }
 function hideEditModal() { $('editModal').classList.remove('active'); editingDate = null; }
@@ -591,6 +595,7 @@ var MONATE = ['Januar','Februar','März','April','Mai','Juni','Juli','August','S
 
 function switchDataView(view) {
     dataView = view;
+    $('exportBtn').textContent = view === 'gewicht' ? 'Gewicht exportieren' : 'Training exportieren';
     $('dataViewGewicht').classList.toggle('hidden', view !== 'gewicht');
     $('dataViewTraining').classList.toggle('hidden', view !== 'training');
     $('switchGewicht').classList.toggle('active', view === 'gewicht');
@@ -611,8 +616,12 @@ function filterByRange(items) {
 }
 
 // items müssen absteigend sortiert sein. Offene Monate bleiben beim Neuzeichnen offen.
-function renderMonths(container, items, headHtml, rowsFn, metaFn) {
-    if (!items.length) { container.innerHTML = '<div class="card empty">Keine Einträge im gewählten Zeitraum</div>'; return; }
+function renderMonths(container, all, headHtml, rowsFn, metaFn) {
+    var items = filterByRange(all);
+    if (!items.length) {
+        container.innerHTML = '<div class="card empty">' + (all.length ? 'Keine Einträge im gewählten Zeitraum. Unter „Alle“ stehen ' + all.length + ' ältere.' : 'Noch keine Einträge gespeichert') + '</div>';
+        return;
+    }
     var known = {};
     container.querySelectorAll('details').forEach(function(d) { known[d.getAttribute('data-key')] = d.open; });
     var groups = [];
@@ -631,7 +640,7 @@ function renderMonths(container, items, headHtml, rowsFn, metaFn) {
 
 // Gemessener Wert normal, fortgeschriebener Wert grau, sonst Strich
 function pctCell(value, carried) {
-    if (isNum(value)) return '<span>' + de(value) + ' %</span>';
+    if (hasPct(value)) return '<span>' + de(value) + ' %</span>';
     if (isNum(carried)) return '<span class="carried" title="Fortgeschrieben vom letzten Messwert">' + de(carried) + ' %</span>';
     return '<span>–</span>';
 }
@@ -652,11 +661,11 @@ function updateDataTable() {
     updateBadDates();
     var carried = {}, muskel = null, fett = null;
     measurements.slice().sort(byDate).forEach(function(m) {
-        if (isNum(m.muskelanteil)) muskel = m.muskelanteil;
-        if (isNum(m.fettanteil)) fett = m.fettanteil;
+        if (hasPct(m.muskelanteil)) muskel = m.muskelanteil;
+        if (hasPct(m.fettanteil)) fett = m.fettanteil;
         carried[m.datum] = { muskel: muskel, fett: fett };
     });
-    renderMonths($('dataTableContainer'), filterByRange(measurements.slice().sort(byDate).reverse()),
+    renderMonths($('dataTableContainer'), measurements.slice().sort(byDate).reverse(),
         '<div class="grid g th"><span>Tag</span><span>Gewicht</span><span>Muskel</span><span>Fett</span><span>BMI</span></div>',
         function(list) {
             return list.map(function(m) {
@@ -680,7 +689,7 @@ function onMeasurementClick(ev) {
 
 function updateExerciseDataTable() {
     updateBadDates();
-    renderMonths($('exerciseTableContainer'), filterByRange(exercises.slice().sort(newestFirst)),
+    renderMonths($('exerciseTableContainer'), exercises.slice().sort(newestFirst),
         '<div class="grid t th"><span>Tag</span><span>Liegestütze</span><span>Kniebeugen</span><span>Hanteln</span></div>',
         function(list) {
             var days = [];
@@ -856,7 +865,7 @@ function mergeImport(parsed, useFile) {
         [['gewicht', 'kg'], ['muskelanteil', '% Muskel'], ['fettanteil', '% Fett']].forEach(function(f) {
             var k = f[0];
             if (n[k] === null) return;                    // leere Felder überschreiben nichts
-            if (!isNum(old[k])) { next[k] = n[k]; filled = true; }
+            if (!hasPct(old[k])) { next[k] = n[k]; filled = true; }
             else if (old[k] !== n[k]) { diff.push(numDe(old[k]) + ' → ' + numDe(n[k]) + ' ' + f[1]); if (useFile) next[k] = n[k]; }
         });
         if (next.gewicht !== old.gewicht) next.bmi = settings.groesse ? calcBmi(next.gewicht) : n.bmi;
@@ -932,6 +941,8 @@ function renderImport() {
         countRow('Abweichend', r.conflicts.length) + countRow('Nicht lesbar', p.errors.length) +
         countRow('Einträge in der Datei', p.total, 'sum') +
         '<p class="hint">Lesbar: ' + p.measurements.length + ' Messungen, ' + p.exercises.length + ' Trainingseinheiten</p>';
+    if (!p.exercises.length) html += '<p style="margin:10px 0 0"><strong>Diese Datei enthält nur Gewichtsdaten.</strong> Liegestütze, Kniebeugen und Hanteltraining stehen in der Trainings-CSV („trainingsdaten_…“) oder in der Sicherungsdatei.</p>';
+    else if (!p.measurements.length) html += '<p style="margin:10px 0 0"><strong>Diese Datei enthält nur Trainingsdaten.</strong> Die Messungen stehen in der Gewichts-CSV („gewichtsdaten_…“) oder in der Sicherungsdatei.</p>';
     if (r.conflicts.length) {
         html += '<p style="margin:14px 0 8px"><strong>Abweichende Einträge</strong> (vorhanden → Datei). Welche Werte sollen gelten?</p>' +
             '<div class="seg"><button class="' + (pendingUseFile ? '' : 'active') + '" onclick="chooseImport(false)">Vorhandene behalten</button>' +
