@@ -27,8 +27,8 @@ Eine Progressive Web App (PWA) zum lokalen Erfassen von Körperwerten und tägli
 - **100 % lokal (Datenschutz):** Alle Daten verbleiben ausschließlich im `localStorage` deines Browsers. Es findet keine Übertragung an externe Server oder Clouds statt.
 - **Keine fremden Server:** Die App verbindet sich nur mit GitHub, wo sie gehostet ist. GitHub sieht dabei wie jeder Hoster die IP-Adresse. Die Diagramm-Bibliothek liegt im Repo und wird nicht von einem CDN geladen.
 - **Getrennte Datenhaltung:** Trainingsdaten (`exercises`) und Messwerte (`measurements`) werden unabhängig voneinander verwaltet, sodass historische Gewichtsdaten unberührt bleiben.
-- **CSV-Export:** Gewicht und Training getrennt, z. B. für Tabellenkalkulationen.
-- **Import mit Prüfung:** Ein Knopf für Gewichts-CSV, Trainings-CSV und Sicherungsdateien, auch aus Excel (Semikolon, Dezimalkomma, TT.MM.JJJJ). Vor dem Speichern zeigt die App, was neu, vorhanden, abweichend oder nicht lesbar ist. Ein Import löscht nichts und lässt sich direkt danach rückgängig machen. Fehlende Muskel- und Fettwerte bleiben leer. Einträge mit ungültigem Datum lassen sich beim Import und im Bereich „Daten“ korrigieren.
+- **Export:** Eine CSV-Datei mit allen Messungen und sämtlichen Trainings. Vor dem Speichern liest die App die Datei testweise ein und bricht ab, wenn ein Eintrag fehlen würde.
+- **Import mit Prüfung:** Ein Knopf für die Exportdatei, Sicherungsdateien und die früheren getrennten CSV-Dateien (auch mehrere zugleich), auch aus Excel (Semikolon, Dezimalkomma, TT.MM.JJJJ). Vor dem Speichern zeigt die App, was neu, vorhanden, abweichend oder nicht lesbar ist. Ein Import löscht nichts und lässt sich direkt danach rückgängig machen. Fehlende Muskel- und Fettwerte bleiben leer. Einträge mit ungültigem Datum lassen sich beim Import und im Bereich „Daten“ korrigieren.
 - **Offline-Fähigkeit:** Dank Service Worker voll funktionsfähig ohne aktive Internetverbindung.
 
 ---

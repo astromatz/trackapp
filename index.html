@@ -84,7 +84,6 @@ svg.i { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-widt
 .btn { width: 100%; min-height: 50px; padding: 0 14px; border-radius: 14px; font-size: 17px; font-weight: 700; background: var(--fill); }
 .btn-main { background: var(--cb, var(--k-btn)); color: #fff; }
 .c-h .btn-main { background: var(--h); color: #1C1C1E; }
-#exportBtn { font-size: 15px; padding: 0 6px; }
 .btn-danger { color: var(--danger); }
 .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
@@ -315,10 +314,10 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
     <div id="dataViewGewicht"><div id="dataTableContainer"></div></div>
     <div id="dataViewTraining" class="hidden"><div id="exerciseTableContainer"></div></div>
     <div class="btn-row">
-      <button class="btn" id="exportBtn" onclick="exportCurrentCSV()">Gewicht exportieren</button>
+      <button class="btn" id="exportBtn" onclick="exportAll()">Export</button>
       <button class="btn" onclick="document.getElementById('importFile').click()">Import</button>
     </div>
-    <p class="hint" style="margin-top:10px">Der Import erkennt Gewichts-CSV, Trainings-CSV und Sicherungsdateien selbst. Eine CSV enthält immer nur Gewicht oder nur Training, die Sicherungsdatei beides. Vor dem Speichern siehst du, was übernommen wird.</p>
+    <p class="hint" style="margin-top:10px">Export und Import umfassen immer alles: Gewicht und sämtliche Trainings in einer Datei. Der Import liest auch Sicherungen und die früheren getrennten Dateien. Vor dem Speichern siehst du, was übernommen wird.</p>
   </section>
 
   <!-- ===== EINSTELLUNGEN ===== -->
@@ -341,7 +340,7 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
   </section>
 </div>
 
-<input type="file" id="importFile" class="hidden" accept=".csv,.json,.txt,text/csv,text/plain,application/json" onchange="importFile(event)">
+<input type="file" id="importFile" class="hidden" multiple accept=".csv,.json,.txt,text/csv,text/plain,application/json" onchange="importFile(event)">
 
 <nav class="nav" aria-label="Bereiche"><div>
   <button data-tab="gewicht" class=active onclick="switchTab(&#39;gewicht&#39;)"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 9.5a5 5 0 0 1 8 0zM12 9.5l1.5-2"/></svg>Gewicht</button>

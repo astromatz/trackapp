@@ -590,12 +590,9 @@ function updateExerciseChart(typ) {
 // Daten-Ansicht
 // ==========================================
 var dataRangeDays = 30;
-var dataView = 'gewicht';
 var MONATE = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 
 function switchDataView(view) {
-    dataView = view;
-    $('exportBtn').textContent = view === 'gewicht' ? 'Gewicht exportieren' : 'Training exportieren';
     $('dataViewGewicht').classList.toggle('hidden', view !== 'gewicht');
     $('dataViewTraining').classList.toggle('hidden', view !== 'training');
     $('switchGewicht').classList.toggle('active', view === 'gewicht');
@@ -720,29 +717,38 @@ function confirmDeleteAllData() {
 }
 
 // ==========================================
-// CSV-Export (Format unverändert)
+// Export: immer alles in einer Datei, Gewicht und sämtliche Trainings
 // ==========================================
 function csvVal(v) { return v === null || v === undefined ? '' : v; }
-function downloadCsv(csv, name) {
+function csvLine(values) {
+    return values.map(function(v) {
+        v = String(csvVal(v));
+        return /[",;\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    }).join(',') + '\n';
+}
+function buildCsv() {
+    return csvLine(['Datum', 'Gewicht (kg)', 'Muskelanteil (%)', 'Fettanteil (%)', 'BMI', 'Typ', 'Wiederholungen', 'Zeitstempel', 'ID']) +
+        measurements.map(function(m) { return csvLine([m.datum, m.gewicht, m.muskelanteil, m.fettanteil, m.bmi, '', '', '', '']); }).join('') +
+        exercises.map(function(e) { return csvLine([e.datum, '', '', '', '', e.typ, e.wiederholungen, e.zeitstempel, e.id]); }).join('');
+}
+// Liest die fertige Datei testweise wieder ein: Jeder gespeicherte Eintrag muss darin stehen
+function csvIsComplete(csv) {
+    var p = parseImport(csv);
+    if (!p || p.total !== measurements.length + exercises.length) return false;
+    var r = mergeImport(p, false);
+    return r.added === 0 && r.conflicts.length === 0;
+}
+function exportAll() {
+    if (!measurements.length && !exercises.length) { toast('Keine Daten vorhanden.'); return; }
+    var csv = buildCsv();
+    if (!csvIsComplete(csv)) { toast('Export abgebrochen, die Datei wäre unvollständig. Bitte unter Einstellungen „Jetzt sichern“ nutzen.'); return; }
     var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     var a = document.createElement('a');
     a.href = url;
-    a.download = name + '_' + todayIso() + '.csv';
+    a.download = 'trackapp_alle_daten_' + todayIso() + '.csv';
     a.click();
     setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
-}
-function exportCurrentCSV() { if (dataView === 'gewicht') exportCSV(); else exportExerciseCSV(); }
-function exportCSV() {
-    if (!measurements.length) { toast('Keine Gewichtsdaten vorhanden.'); return; }
-    downloadCsv('Datum,Gewicht (kg),Muskelanteil (%),Fettanteil (%),BMI\n' + measurements.map(function(m) {
-        return [m.datum, m.gewicht, csvVal(m.muskelanteil), csvVal(m.fettanteil), csvVal(m.bmi)].join(',') + '\n';
-    }).join(''), 'gewichtsdaten');
-}
-function exportExerciseCSV() {
-    if (!exercises.length) { toast('Keine Trainingsdaten vorhanden.'); return; }
-    downloadCsv('ID,Datum,Typ,Wiederholungen,Zeitstempel\n' + exercises.map(function(e) {
-        return [e.id, e.datum, e.typ, e.wiederholungen, csvVal(e.zeitstempel)].join(',') + '\n';
-    }).join(''), 'trainingsdaten');
+    toast('Exportiert: ' + measurements.length + ' Messungen und ' + exercises.length + ' Trainingseinheiten');
 }
 
 // ==========================================
@@ -808,7 +814,7 @@ var COLUMNS = [['id', /^id$/], ['datum', /datum|^date$|^tag$/], ['gewicht', /gew
     ['typ', /^typ$|übung|uebung/], ['wiederholungen', /wiederhol|wdh|einheiten/], ['zeitstempel', /zeit/]];
 
 function parseImport(text) {
-    var res = { measurements: [], exercises: [], settings: null, errors: [], notes: [], total: 0 };
+    var res = { measurements: [], exercises: [], settings: null, errors: [], notes: [], total: 0, hasWeight: true, hasTraining: true };
     text = text.replace(/^\uFEFF/, '');
     if (/^\s*[{\[]/.test(text)) {
         var data;
@@ -836,13 +842,19 @@ function parseImport(text) {
         first++;
     }
     var training = cols.indexOf('typ') >= 0 && cols.indexOf('wiederholungen') >= 0;
-    if (cols.indexOf('datum') < 0 || (!training && cols.indexOf('gewicht') < 0)) return null;
+    var weight = cols.indexOf('gewicht') >= 0;
+    if (cols.indexOf('datum') < 0 || (!training && !weight)) return null;
+    res.hasWeight = weight;
+    res.hasTraining = training;
     for (var i = first; i < lines.length; i++) {
         if (!lines[i].replace(/[;,\t\s]/g, '')) continue;
         var parts = splitCsvLine(lines[i], sep), raw = {}, where = 'Zeile ' + (i + 1);
         if (parts.slice(cols.length).some(Boolean)) { res.total++; res.errors.push({ text: where + ': mehr Spalten als in der Kopfzeile' }); continue; }
         cols.forEach(function(c, k) { if (c && !(c in raw)) raw[c] = parts[k]; });
-        (training ? addExercise : addMeasurement)(res, raw, where);
+        // Gemeinsame Datei: Zeilen mit Übung oder Wiederholungen sind Training, alle anderen Messungen
+        var isTraining = training && (!weight || raw.typ || raw.wiederholungen);
+        if (isTraining) addExercise(res, raw, where);
+        if (!isTraining || raw.gewicht) addMeasurement(res, raw, where);
     }
     return res;
 }
@@ -894,7 +906,9 @@ function mergeImport(parsed, useFile) {
             return !used[i] && (n.zeitstempel ? e[i].zeitstempel === n.zeitstempel : !n.id);
         });
         if (hit !== undefined) { used[hit] = true; out.same++; return; }
-        // Dieselbe neue ID zweimal in der Datei: beide behalten, die zweite bekommt eine eigene ID
+        var twin = n.id && n.id in byId ? e[byId[n.id]] : null;
+        if (twin && key(twin) === key(n) && twin.zeitstempel === n.zeitstempel) { out.same++; return; }   // steht in zwei gewählten Dateien
+        // Dieselbe neue ID mit anderem Inhalt: beide behalten, die zweite bekommt eine eigene ID
         var id = n.id && !(n.id in byId) ? n.id : generateId();
         byId[id] = e.length;
         e.push(Object.assign({}, n, { id: id }));
@@ -907,19 +921,29 @@ function mergeImport(parsed, useFile) {
 
 var pendingImport = null, pendingUseFile = false;
 
+function decodeText(buffer) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
+    catch (e) { return new TextDecoder('windows-1252').decode(buffer); }   // z. B. aus Excel
+}
+// Mehrere Dateien (z. B. alte Gewichts- und Trainings-CSV) werden zusammen geprüft und übernommen
 function importFile(event) {
-    var file = event.target.files[0];
+    var files = Array.prototype.slice.call(event.target.files);
+    if (!files.length) return;
+    Promise.all(files.map(function(f) { return new Response(f).arrayBuffer(); })).then(function(buffers) {
+        var all = null;
+        for (var i = 0; i < files.length; i++) {
+            var p = parseImport(decodeText(buffers[i]));
+            if (!p) { toast('„' + files[i].name + '“ nicht erkannt. Es wurde nichts geändert.'); return; }
+            if (!all) { all = p; continue; }
+            ['measurements', 'exercises', 'errors', 'notes'].forEach(function(k) { all[k] = all[k].concat(p[k]); });
+            all.total += p.total;
+            all.settings = all.settings || p.settings;
+            all.hasWeight = all.hasWeight || p.hasWeight;
+            all.hasTraining = all.hasTraining || p.hasTraining;
+        }
+        showImport(all);
+    }).catch(function() { toast('Die Datei konnte nicht gelesen werden.'); });
     event.target.value = '';
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function(ev) {
-        var text;
-        try { text = new TextDecoder('utf-8', { fatal: true }).decode(ev.target.result); }
-        catch (e) { text = new TextDecoder('windows-1252').decode(ev.target.result); }   // z. B. aus Excel
-        showImport(parseImport(text));
-    };
-    reader.onerror = function() { toast('Die Datei konnte nicht gelesen werden.'); };
-    reader.readAsArrayBuffer(file);
 }
 
 function showImport(parsed) {
@@ -941,8 +965,8 @@ function renderImport() {
         countRow('Abweichend', r.conflicts.length) + countRow('Nicht lesbar', p.errors.length) +
         countRow('Einträge in der Datei', p.total, 'sum') +
         '<p class="hint">Lesbar: ' + p.measurements.length + ' Messungen, ' + p.exercises.length + ' Trainingseinheiten</p>';
-    if (!p.exercises.length) html += '<p style="margin:10px 0 0"><strong>Diese Datei enthält nur Gewichtsdaten.</strong> Liegestütze, Kniebeugen und Hanteltraining stehen in der Trainings-CSV („trainingsdaten_…“) oder in der Sicherungsdatei.</p>';
-    else if (!p.measurements.length) html += '<p style="margin:10px 0 0"><strong>Diese Datei enthält nur Trainingsdaten.</strong> Die Messungen stehen in der Gewichts-CSV („gewichtsdaten_…“) oder in der Sicherungsdatei.</p>';
+    if (!p.hasTraining) html += '<p style="margin:10px 0 0"><strong>Diese Datei enthält nur Gewichtsdaten.</strong> Liegestütze, Kniebeugen und Hanteltraining stehen in der Datei „trainingsdaten_…“. Du kannst beide Dateien zusammen auswählen.</p>';
+    else if (!p.hasWeight) html += '<p style="margin:10px 0 0"><strong>Diese Datei enthält nur Trainingsdaten.</strong> Die Messungen stehen in der Datei „gewichtsdaten_…“. Du kannst beide Dateien zusammen auswählen.</p>';
     if (r.conflicts.length) {
         html += '<p style="margin:14px 0 8px"><strong>Abweichende Einträge</strong> (vorhanden → Datei). Welche Werte sollen gelten?</p>' +
             '<div class="seg"><button class="' + (pendingUseFile ? '' : 'active') + '" onclick="chooseImport(false)">Vorhandene behalten</button>' +
