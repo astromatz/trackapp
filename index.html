@@ -314,10 +314,10 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
     <div id="dataViewGewicht"><div id="dataTableContainer"></div></div>
     <div id="dataViewTraining" class="hidden"><div id="exerciseTableContainer"></div></div>
     <div class="btn-row">
-      <button class="btn" onclick="exportCurrentCSV()">CSV-Export</button>
+      <button class="btn" id="exportBtn" onclick="exportAll()">Export</button>
       <button class="btn" onclick="document.getElementById('importFile').click()">Import</button>
     </div>
-    <p class="hint" style="margin-top:10px">Der Import erkennt Gewichts-CSV, Trainings-CSV und Sicherungsdateien selbst. Vor dem Speichern siehst du, was übernommen wird.</p>
+    <p class="hint" style="margin-top:10px">Export und Import umfassen immer alles: Gewicht und sämtliche Trainings in einer Datei. Der Import liest auch Sicherungen und die früheren getrennten Dateien. Vor dem Speichern siehst du, was übernommen wird.</p>
   </section>
 
   <!-- ===== EINSTELLUNGEN ===== -->
@@ -336,11 +336,11 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
       <button class="btn hidden" id="legacyBtn" style="margin-top:8px" onclick="importLegacy()">Alte App-Daten prüfen</button>
     </div>
     <button class="btn btn-danger" style="margin-top:12px" onclick="showDeleteModal()">Alle Daten löschen</button>
-    <div class="version-label">Version 12</div>
+    <div class="version-label">Version 13</div>
   </section>
 </div>
 
-<input type="file" id="importFile" class="hidden" accept=".csv,.json,.txt,text/csv,text/plain,application/json" onchange="importFile(event)">
+<input type="file" id="importFile" class="hidden" multiple accept=".csv,.json,.txt,text/csv,text/plain,application/json" onchange="importFile(event)">
 
 <nav class="nav" aria-label="Bereiche"><div>
   <button data-tab="gewicht" class=active onclick="switchTab(&#39;gewicht&#39;)"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 9.5a5 5 0 0 1 8 0zM12 9.5l1.5-2"/></svg>Gewicht</button>
