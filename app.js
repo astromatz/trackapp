@@ -43,7 +43,7 @@ function dismissInstall() {
 // ==========================================
 var measurements = JSON.parse(localStorage.getItem('measurements') || '[]');
 var exercises = JSON.parse(localStorage.getItem('exercises') || '[]');
-var settings = JSON.parse(localStorage.getItem('settings') || '{"geschlecht":"","groesse":""}');
+var settings = JSON.parse(localStorage.getItem('settings') || '{"geschlecht":"","groesse":"","geburtsjahr":""}');
 
 // Hanteltraining: wiederholungen = Anzahl Einheiten (normal 1)
 var EXERCISES = {
@@ -99,8 +99,7 @@ document.addEventListener('DOMContentLoaded', function() {
     $('trainingDatum').addEventListener('change', updateDaySummary);
     $('gewicht-input').addEventListener('input', updateWeightMeta);
 
-    pickSex(settings.geschlecht || '');
-    $('groesse').value = settings.groesse ? numDe(settings.groesse) : '';
+    fillSettings();
 
     $('sessionList').addEventListener('click', onUnitClick);
     $('exerciseTableContainer').addEventListener('click', onUnitClick);
@@ -382,16 +381,27 @@ function pickSex(sex) {
     $('sexMann').classList.toggle('active', sex === 'mann');
     $('sexFrau').classList.toggle('active', sex === 'frau');
 }
+function fillSettings() {
+    pickSex(settings.geschlecht || '');
+    $('groesse').value = settings.groesse ? numDe(settings.groesse) : '';
+    $('geburtsjahr').value = settings.geburtsjahr || '';
+}
 function applySettings(s) {
     settings = s;
     localStorage.setItem('settings', JSON.stringify(settings));
-    pickSex(settings.geschlecht || '');
-    $('groesse').value = settings.groesse ? numDe(settings.groesse) : '';
+    fillSettings();
+}
+// Gibt das Jahr zurück, wenn das Alter zwischen 18 und 110 liegen kann, sonst ''
+function validBirthYear(v) {
+    var y = Number(v), age = todayIso().slice(0, 4) - y;
+    return y % 1 === 0 && age >= 18 && age <= 110 ? y : '';
 }
 function saveSettings() {
     var groesse = parseNum($('groesse').value);
     if (!pickedSex || !(groesse >= 100 && groesse <= 250)) { toast('Bitte Geschlecht und Größe (100 bis 250 cm) angeben.'); return; }
-    applySettings({ geschlecht: pickedSex, groesse: groesse });
+    var jahr = $('geburtsjahr').value.trim();
+    if (jahr && !validBirthYear(jahr)) { toast('Bitte das Geburtsjahr vierstellig angeben, z. B. 1975. Die Bereiche gelten ab 18 Jahren.'); return; }
+    applySettings({ geschlecht: pickedSex, groesse: groesse, geburtsjahr: validBirthYear(jahr) });
     if (commit(measurements.map(function(m) { return Object.assign({}, m, { bmi: calcBmi(m.gewicht) }); }), exercises)) toast('Einstellungen gespeichert');
 }
 
@@ -444,14 +454,25 @@ var BODY = [
     { key: 'BMI', field: 'bmi', name: 'BMI', unit: '', range: function() { return { min: 18.5, max: 24.9 }; } }
 ];
 
-function getHealthyMuscleRange() {
-    if (!settings.geschlecht) return null;
-    return settings.geschlecht === 'mann' ? { min: 33, max: 39 } : { min: 28, max: 34 };
+// Richtwerte je Geschlecht und Alter: [Alter bis, von, bis]. Quellen stehen in der README.
+var MUSCLE_RANGES = {
+    mann: [[39, 33.3, 39.3], [59, 33.1, 39.1], [Infinity, 32.9, 38.9]],
+    frau: [[39, 24.3, 30.3], [59, 24.1, 30.1], [Infinity, 23.9, 29.9]]
+};
+var FAT_RANGES = {
+    mann: [[39, 8, 19.9], [59, 11, 21.9], [Infinity, 13, 24.9]],
+    frau: [[39, 21, 32.9], [59, 23, 33.9], [Infinity, 24, 35.9]]
+};
+// Nur das Geburtsjahr ist bekannt: Es zählt das Alter, das im Jahr der Messung erreicht wird
+function rangeFor(table, datum) {
+    var rows = table[settings.geschlecht];
+    if (!rows || !settings.geburtsjahr) return null;
+    var age = (parseDate(datum) || todayIso()).slice(0, 4) - settings.geburtsjahr;   // Altdaten können ungültige Datumswerte enthalten
+    var row = rows.find(function(x) { return age <= x[0]; });
+    return { min: row[1], max: row[2] };
 }
-function getHealthyFatRange() {
-    if (!settings.geschlecht) return null;
-    return settings.geschlecht === 'mann' ? { min: 10, max: 20 } : { min: 18, max: 28 };
-}
+function getHealthyMuscleRange(datum) { return rangeFor(MUSCLE_RANGES, datum); }
+function getHealthyFatRange(datum) { return rangeFor(FAT_RANGES, datum); }
 
 // Halbkreis: das mittlere Drittel ist immer der gesunde Bereich
 function gaugeSvg(value, r) {
@@ -476,7 +497,7 @@ function gaugeSvg(value, r) {
 }
 
 function healthState(value, r) {
-    if (!r) return { cls: '', text: 'Geschlecht in den Einstellungen angeben' };
+    if (!r) return { cls: '', text: (settings.geschlecht ? 'Geburtsjahr' : 'Geschlecht und Geburtsjahr') + ' in den Einstellungen angeben' };
     var v = round1(value);
     if (v < r.min) return { cls: 'off', text: '↓ ' + de(r.min - v) + ' unter dem Bereich' };
     if (v > r.max) return { cls: 'off', text: '↑ ' + de(v - r.max) + ' über dem Bereich' };
@@ -485,7 +506,7 @@ function healthState(value, r) {
 
 function updateBody(b) {
     var measured = measurements.filter(function(m) { return isNum(m[b.field]) && m[b.field] > 0; }).sort(byDate);
-    var last = measured[measured.length - 1], r = b.range();
+    var last = measured[measured.length - 1], r = b.range(last ? last.datum : todayIso());
     $('gauge' + b.key).innerHTML = gaugeSvg(last ? last[b.field] : null, r);
     var html = '<span class="name">' + b.name + '</span>';
     if (last) {
@@ -1002,7 +1023,7 @@ function takesSettings(p) {
 var importUndo = null;
 function confirmImport() {
     var before = { m: measurements, e: exercises, s: settings }, p = pendingImport;
-    if (takesSettings(p)) applySettings({ geschlecht: p.settings.geschlecht || '', groesse: Number(p.settings.groesse) || '' });
+    if (takesSettings(p)) applySettings({ geschlecht: p.settings.geschlecht || '', groesse: Number(p.settings.groesse) || '', geburtsjahr: validBirthYear(p.settings.geburtsjahr) });
     var r = mergeImport(p, pendingUseFile);
     if (!commit(r.measurements, r.exercises)) { applySettings(before.s); closeImport(); return; }
     // Nachzählen, was wirklich im Speicher steht

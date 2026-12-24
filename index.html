@@ -325,7 +325,7 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
     <div class="head"><h1>Einstellungen</h1></div>
     <p class="hint" style="margin-bottom:12px">Daraus berechnet die App deinen BMI und die gesunden Bereiche.</p>
     <div class="seg" role="group" aria-label="Geschlecht"><button id="sexMann" onclick="pickSex('mann')">Mann</button><button id="sexFrau" onclick="pickSex('frau')">Frau</button></div>
-    <div class="card" style="padding:0 16px"><div class="row"><label for="groesse">Körpergröße</label><input id="groesse" inputmode="decimal" placeholder="175"><span>cm</span></div></div>
+    <div class="card" style="padding:0 16px"><div class="row"><label for="groesse">Körpergröße</label><input id="groesse" inputmode="decimal" placeholder="175"><span>cm</span></div><div class="row"><label for="geburtsjahr">Geburtsjahr</label><input id="geburtsjahr" inputmode="numeric" maxlength="4" placeholder="1975"><span></span></div></div>
     <button class="btn btn-main" onclick="saveSettings()">Speichern</button>
 
     <h2>Datensicherung</h2>
@@ -336,7 +336,7 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
       <button class="btn hidden" id="legacyBtn" style="margin-top:8px" onclick="importLegacy()">Alte App-Daten prüfen</button>
     </div>
     <button class="btn btn-danger" style="margin-top:12px" onclick="showDeleteModal()">Alle Daten löschen</button>
-    <div class="version-label">Version 13</div>
+    <div class="version-label">Version 14</div>
   </section>
 </div>
 
