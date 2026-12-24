@@ -20,6 +20,9 @@ Eine Progressive Web App (PWA) zum lokalen Erfassen von Körperwerten und tägli
 - **Rückwirkende Pflege:** Beliebiges Datum wählbar, um vergangene Trainingstage nachzutragen oder bestehende Einträge zu korrigieren.
 - **Trainingsvisualisierung:** Eigene Verlaufsdiagramme für die Gesamtzahl pro Tag, bei langen Zeiträumen pro Monat.
 
+### 🌙 Helles und dunkles Design
+- Folgt automatisch der Einstellung des Geräts. Die Farben stehen in `index.html` unter `:root`.
+
 ### 💾 Datenmanagement & Privatsphäre
 - **100 % lokal (Datenschutz):** Alle Daten verbleiben ausschließlich im `localStorage` deines Browsers. Es findet keine Übertragung an externe Server oder Clouds statt.
 - **Keine fremden Server:** Die App verbindet sich nur mit GitHub, wo sie gehostet ist. GitHub sieht dabei wie jeder Hoster die IP-Adresse. Die Diagramm-Bibliothek liegt im Repo und wird nicht von einem CDN geladen.

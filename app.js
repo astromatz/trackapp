@@ -47,9 +47,9 @@ var settings = JSON.parse(localStorage.getItem('settings') || '{"geschlecht":"",
 
 // Hanteltraining: wiederholungen = Anzahl Einheiten (normal 1)
 var EXERCISES = {
-    liegestuetze: { name: 'Liegestütze', cls: 'c-l', color: '#FF2D55', chart: 'Liegestuetze' },
-    kniebeugen: { name: 'Kniebeugen', cls: 'c-k', color: '#007AFF', chart: 'Kniebeugen' },
-    hanteltraining: { name: 'Hanteltraining', cls: 'c-h', color: '#FF9500', chart: 'Hanteltraining' }
+    liegestuetze: { name: 'Liegestütze', cls: 'c-l', color: '--l', chart: 'Liegestuetze' },
+    kniebeugen: { name: 'Kniebeugen', cls: 'c-k', color: '--k', chart: 'Kniebeugen' },
+    hanteltraining: { name: 'Hanteltraining', cls: 'c-h', color: '--h', chart: 'Hanteltraining' }
 };
 
 function $(id) { return document.getElementById(id); }
@@ -105,6 +105,9 @@ document.addEventListener('DOMContentLoaded', function() {
     $('sessionList').addEventListener('click', onUnitClick);
     $('exerciseTableContainer').addEventListener('click', onUnitClick);
     $('dataTableContainer').addEventListener('click', onMeasurementClick);
+
+    // Diagramme neu zeichnen, wenn das Gerät zwischen hell und dunkel wechselt
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateCharts);
 
     updateLastBackupInfo();
     checkBackupReminder();
@@ -163,7 +166,9 @@ function numDe(v) { return String(v).replace('.', ','); }
 function signed(v) { v = round1(v); return (v > 0 ? '+' : v < 0 ? '−' : '±') + de(Math.abs(v)); }
 function units(n) { return n + (n === 1 ? ' Einheit' : ' Einheiten'); }
 function amount(typ, n) { return typ === 'hanteltraining' ? units(n) : n.toLocaleString('de-DE') + ' Wdh.'; }
-function exInfo(typ) { return EXERCISES[typ] || { name: String(typ), cls: '', color: '#8E8E93' }; }
+function exInfo(typ) { return EXERCISES[typ] || { name: String(typ), cls: '', color: '--faint' }; }
+// Farbe aus index.html (:root), dort stehen helles und dunkles Design
+function cssColor(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function esc(s) {
     return String(s).replace(/[&<>"']/g, function(c) { return '&#' + c.charCodeAt(0) + ';'; });
 }
@@ -449,18 +454,18 @@ function gaugeSvg(value, r) {
         return (70 + rad * Math.cos(a)).toFixed(1) + ' ' + (70 - rad * Math.sin(a)).toFixed(1);
     }
     function arc(a, b, color) {
-        return '<path d="M' + pt(a, 56) + 'A56 56 0 0 1 ' + pt(b, 56) + '" fill="none" stroke="' + color + '" stroke-width="13"/>';
+        return '<path d="M' + pt(a, 56) + 'A56 56 0 0 1 ' + pt(b, 56) + '" fill="none" style="stroke:var(' + color + ')" stroke-width="13"/>';
     }
     var svg = '<svg viewBox="0 0 140 84" width="136" aria-hidden="true">';
     if (r) {
-        svg += arc(0, 0.323, '#D1D1D6') + arc(0.343, 0.657, '#34C759') + arc(0.677, 1, '#D1D1D6');
+        svg += arc(0, 0.323, '--track') + arc(0.343, 0.657, '--ok') + arc(0.677, 1, '--track');
         if (value !== null) {
             var width = r.max - r.min;
             var f = Math.min(0.98, Math.max(0.02, (value - r.min + width) / (3 * width)));
             var p = pt(f, 56).split(' ');
-            svg += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="9.5" fill="#1C1C1E" stroke="#fff" stroke-width="3"/>';
+            svg += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="9.5" style="fill:var(--marker);stroke:var(--card)" stroke-width="3"/>';
         }
-    } else svg += arc(0, 1, '#D1D1D6');
+    } else svg += arc(0, 1, '--track');
     return svg + '<text x="70" y="70" text-anchor="middle" font-size="29">' + (value === null ? '–' : de(value)) + '</text></svg>';
 }
 
@@ -489,7 +494,7 @@ function updateBody(b) {
 
     if ($('card' + b.key).open) {
         var pts = inRange(measured);
-        lineChart('chart' + b.key, pts.map(function(m) { return formatDate(m.datum); }), pts.map(function(m) { return m[b.field]; }), b.name, '#1C1C1E', b.unit, r);
+        lineChart('chart' + b.key, pts.map(function(m) { return formatDate(m.datum); }), pts.map(function(m) { return m[b.field]; }), b.name, cssColor('--ink'), b.unit, r);
     }
 }
 
@@ -499,7 +504,7 @@ function updateCharts() {
     var last = data[data.length - 1];
     $('weightNow').innerHTML = last ? de(last.gewicht) + ' <small>kg</small>' : '–';
     $('weightDiff').textContent = data.length > 1 ? signed(last.gewicht - data[0].gewicht) + ' kg seit ' + formatDateFull(data[0].datum) : '';
-    lineChart('chartGewicht', data.map(function(m) { return formatDate(m.datum); }), data.map(function(m) { return m.gewicht; }), 'Gewicht', '#AF52DE', ' kg', null);
+    lineChart('chartGewicht', data.map(function(m) { return formatDate(m.datum); }), data.map(function(m) { return m.gewicht; }), 'Gewicht', cssColor('--w'), ' kg', null);
     BODY.forEach(updateBody);
     Object.keys(EXERCISES).forEach(updateExerciseChart);
 }
@@ -518,8 +523,8 @@ function drawChart(id, empty, config) {
 }
 function axes(yOptions) {
     return {
-        y: Object.assign({ grid: { color: '#E5E5EA', drawBorder: false } }, yOptions),
-        x: { grid: { display: false }, ticks: { font: { size: 11 }, color: '#636368', maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } }
+        y: Object.assign({ grid: { color: cssColor('--line'), drawBorder: false } }, yOptions),
+        x: { grid: { display: false }, ticks: { font: { size: 11 }, color: cssColor('--muted'), maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } }
     };
 }
 
@@ -527,7 +532,7 @@ function lineChart(id, labels, data, name, color, unit, band) {
     var sets = [{ data: data, borderColor: color, backgroundColor: color + '1F', borderWidth: 2.5, tension: 0.25, fill: !band, pointRadius: data.length > 31 ? 0 : 3, pointHoverRadius: 6, pointBackgroundColor: color }];
     if (band) {
         [band.min, band.max].forEach(function(v, i) {
-            sets.push({ data: data.map(function() { return v; }), borderColor: '#34C759', borderWidth: 1, pointRadius: 0, pointHoverRadius: 0, fill: i ? '-1' : false, backgroundColor: '#34C75926' });
+            sets.push({ data: data.map(function() { return v; }), borderColor: cssColor('--ok'), borderWidth: 1, pointRadius: 0, pointHoverRadius: 0, fill: i ? '-1' : false, backgroundColor: cssColor('--ok') + '26' });
         });
     }
     drawChart(id, !data.length, {
@@ -541,7 +546,7 @@ function lineChart(id, labels, data, name, color, unit, band) {
                 filter: function(t) { return t.datasetIndex === 0; },
                 callbacks: { label: function(c) { return name + ': ' + de(c.parsed.y) + unit; } }
             } },
-            scales: axes({ grace: '10%', ticks: { font: { size: 11 }, color: '#636368', maxTicksLimit: 5, callback: function(v) { return numDe(round1(v)); } } })
+            scales: axes({ grace: '10%', ticks: { font: { size: 11 }, color: cssColor('--muted'), maxTicksLimit: 5, callback: function(v) { return numDe(round1(v)); } } })
         }
     });
 }
@@ -562,13 +567,13 @@ function updateExerciseChart(typ) {
         type: 'bar',
         data: {
             labels: keys.map(function(k) { return monthly ? k.slice(5) + '/' + k.slice(2, 4) : formatDate(k); }),
-            datasets: [{ data: keys.map(function(k) { return sums[k]; }), backgroundColor: info.color, borderRadius: 4, maxBarThickness: 28 }]
+            datasets: [{ data: keys.map(function(k) { return sums[k]; }), backgroundColor: cssColor(info.color), borderRadius: 4, maxBarThickness: 28 }]
         },
         options: {
             responsive: true, maintainAspectRatio: false, animation: false,
             interaction: { mode: 'index', intersect: false },
             plugins: { legend: { display: false }, tooltip: { displayColors: false, callbacks: { label: function(c) { return amount(typ, c.parsed.y); } } } },
-            scales: axes({ beginAtZero: true, ticks: { font: { size: 11 }, color: '#636368', precision: 0, maxTicksLimit: 5 } })
+            scales: axes({ beginAtZero: true, ticks: { font: { size: 11 }, color: cssColor('--muted'), precision: 0, maxTicksLimit: 5 } })
         }
     });
 }
