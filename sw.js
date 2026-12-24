@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gesundheitstracker-v11';
+const CACHE_NAME = 'gesundheitstracker-v12';
 const urlsToCache = [
   './',
   './index.html',
@@ -15,7 +15,8 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME)
       .then((cache) => {
         console.log('Cache geöffnet');
-        return cache.addAll(urlsToCache);
+        // 'reload' umgeht den Browser-Zwischenspeicher, sonst könnten alte und neue Dateien gemischt werden
+        return cache.addAll(urlsToCache.map((url) => new Request(url, { cache: 'reload' })));
       })
   );
 });

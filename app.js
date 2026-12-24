@@ -39,70 +39,99 @@ function dismissInstall() {
 
 // ==========================================
 // Daten-Management
+// Die Schlüssel im localStorage nicht umbenennen, sonst sind die Daten weg.
 // ==========================================
 var measurements = JSON.parse(localStorage.getItem('measurements') || '[]');
 var exercises = JSON.parse(localStorage.getItem('exercises') || '[]');
 var settings = JSON.parse(localStorage.getItem('settings') || '{"geschlecht":"","groesse":""}');
 
-// Aktueller Trainings-Tab State
-var currentExerciseType = 'liegestuetze';
+// Hanteltraining: wiederholungen = Anzahl Einheiten (normal 1)
+var EXERCISES = {
+    liegestuetze: { name: 'Liegestütze', cls: 'c-l', color: '--l', chart: 'Liegestuetze' },
+    kniebeugen: { name: 'Kniebeugen', cls: 'c-k', color: '--k', chart: 'Kniebeugen' },
+    hanteltraining: { name: 'Hanteltraining', cls: 'c-h', color: '--h', chart: 'Hanteltraining' }
+};
+
+function $(id) { return document.getElementById(id); }
+
+// Speichert beides oder nichts. Gibt false zurück, wenn der Speicher voll ist.
+function persist() {
+    var oldM = localStorage.getItem('measurements');
+    try {
+        localStorage.setItem('measurements', JSON.stringify(measurements));
+        localStorage.setItem('exercises', JSON.stringify(exercises));
+        return true;
+    } catch (e) {
+        try { if (oldM !== null) localStorage.setItem('measurements', oldM); } catch (e2) { /* alter Stand bleibt */ }
+        return false;
+    }
+}
+
+// Ändert die Daten und nimmt die Änderung zurück, wenn Speichern scheitert
+function commit(newM, newE) {
+    var oldM = measurements, oldE = exercises;
+    measurements = newM.slice().sort(byDate);
+    exercises = newE;
+    if (persist()) { refreshAll(); return true; }
+    measurements = oldM;
+    exercises = oldE;
+    refreshAll();
+    toast('Speichern fehlgeschlagen. Der Speicher ist voll, es wurde nichts geändert.');
+    return false;
+}
+
+function refreshAll() {
+    updateCharts();
+    updateDataTable();
+    updateExerciseDataTable();
+    updateDaySummary();
+    updateWeightMeta();
+}
 
 // ==========================================
 // Initialisierung
 // ==========================================
 document.addEventListener('DOMContentLoaded', function() {
-    // Setze heutiges Datum für Gewichts-Tab
-    var dateInput = document.getElementById('datum');
-    if (dateInput) dateInput.valueAsDate = new Date();
+    normalizeDates();
+    $('datum').value = todayIso();
+    $('trainingDatum').value = todayIso();
+    $('datum').addEventListener('change', loadWeightForm);
+    $('trainingDatum').addEventListener('change', updateDaySummary);
+    $('gewicht-input').addEventListener('input', updateWeightMeta);
 
-    // Setze heutiges Datum für Training-Tab
-    var trainingDateInput = document.getElementById('trainingDatum');
-    if (trainingDateInput) trainingDateInput.valueAsDate = new Date();
+    pickSex(settings.geschlecht || '');
+    $('groesse').value = settings.groesse ? numDe(settings.groesse) : '';
 
-    // Lade Einstellungen
-    var geschlechtEl = document.getElementById('geschlecht');
-    var groesseEl = document.getElementById('groesse');
-    if (geschlechtEl) geschlechtEl.value = settings.geschlecht || '';
-    if (groesseEl) groesseEl.value = settings.groesse || '';
+    $('sessionList').addEventListener('click', onUnitClick);
+    $('exerciseTableContainer').addEventListener('click', onUnitClick);
+    $('dataTableContainer').addEventListener('click', onMeasurementClick);
 
-    // Wöchentliche Sicherungserinnerung
+    // Diagramme neu zeichnen, wenn das Gerät zwischen hell und dunkel wechselt
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateCharts);
+
     updateLastBackupInfo();
     checkBackupReminder();
-
-    // Initialisiere Charts/Tabellen
-    updateCharts();
-    updateDataTable();
-    updateExerciseDataTable();
-    updateDaySummary();
-
-    // Reagiere auf Datumswechsel im Training-Tab
-    if (trainingDateInput) {
-        trainingDateInput.addEventListener('change', function() {
-            updateDaySummary();
-        });
-    }
+    checkLegacy();
+    loadWeightForm();
+    refreshAll();
 });
+
+// Der frühere CSV-Import übernahm Datumswerte ungeprüft, z. B. 01.10.2025
+function normalizeDates() {
+    measurements.concat(exercises).forEach(function(x) {
+        var iso = parseDate(x.datum);
+        if (iso && iso !== x.datum && !('gewicht' in x && measurementOn(iso))) x.datum = iso;
+    });
+}
 
 // ==========================================
 // Tab-Wechsel
 // ==========================================
-function switchTab(tabName, ev) {
-    var evt = ev || (typeof event !== 'undefined' ? event : null);
-    document.querySelectorAll('.tab-btn').forEach(function(btn) { btn.classList.remove('active'); });
-    document.querySelectorAll('.tab-content').forEach(function(content) { content.classList.remove('active'); });
-
-    if (evt && evt.target) {
-        evt.target.classList.add('active');
-    }
-    var tabEl = document.getElementById(tabName);
-    if (tabEl) tabEl.classList.add('active');
-
-    if (tabName === 'ergebnisse') updateCharts();
-    if (tabName === 'daten') {
-        updateDataTable();
-        updateExerciseDataTable();
-    }
-    if (tabName === 'training') updateDaySummary();
+function switchTab(tabName) {
+    document.querySelectorAll('.nav button').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-tab') === tabName); });
+    document.querySelectorAll('.tab-content').forEach(function(c) { c.classList.toggle('active', c.id === tabName); });
+    window.scrollTo(0, 0);
+    if (tabName === 'gewicht') updateWeightMeta(); else refreshAll();
 }
 
 // ==========================================
@@ -111,651 +140,458 @@ function switchTab(tabName, ev) {
 function generateId() {
     return Date.now().toString(36) + Math.random().toString(36).substr(2, 9);
 }
-
-function formatDate(dateString) {
-    var date = new Date(dateString);
-    var day = date.getDate();
-    var month = date.getMonth() + 1;
-    return day + '.' + month;
+function pad(n) { return String(n).padStart(2, '0'); }
+function isoOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function todayIso() { return isoOf(new Date()); }
+function addDays(iso, n) {
+    var p = iso.split('-');
+    return isoOf(new Date(+p[0], p[1] - 1, +p[2] + n));
+}
+// Datumswerte sind ISO-Texte (JJJJ-MM-TT) und lassen sich direkt vergleichen
+function byDate(a, b) { return a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0; }
+function newestFirst(a, b) {
+    return byDate(b, a) || (new Date(b.zeitstempel || 0) - new Date(a.zeitstempel || 0));
+}
+function formatDate(iso) { var p = iso.split('-'); return p[2] + '.' + p[1] + '.'; }
+function formatDateFull(iso) { return formatDate(iso) + iso.slice(0, 4); }
+function formatTime(ts) {
+    if (!ts || isNaN(new Date(ts))) return '';
+    var d = new Date(ts);
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function isNum(v) { return typeof v === 'number' && isFinite(v); }
+function round1(v) { return Math.round(v * 10) / 10; }
+function de(v) { return isNum(v) ? v.toFixed(1).replace('.', ',') : '–'; }
+function numDe(v) { return String(v).replace('.', ','); }
+function signed(v) { v = round1(v); return (v > 0 ? '+' : v < 0 ? '−' : '±') + de(Math.abs(v)); }
+function units(n) { return n + (n === 1 ? ' Einheit' : ' Einheiten'); }
+function amount(typ, n) { return typ === 'hanteltraining' ? units(n) : n.toLocaleString('de-DE') + ' Wdh.'; }
+function exInfo(typ) { return EXERCISES[typ] || { name: String(typ), cls: '', color: '--faint' }; }
+// Farbe aus index.html (:root), dort stehen helles und dunkles Design
+function cssColor(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function esc(s) {
+    return String(s).replace(/[&<>"']/g, function(c) { return '&#' + c.charCodeAt(0) + ';'; });
+}
+// Liest "82,5" und "82.5". Leer = null, unlesbar = NaN
+function parseNum(s) {
+    s = String(s === null || s === undefined ? '' : s).trim().replace(/\s*(kg|%)$/i, '');
+    if (s === '' || s === '-' || /^(null|undefined|nan)$/i.test(s)) return null;
+    return /^[+-]?\d+([.,]\d+)?$/.test(s) ? parseFloat(s.replace(',', '.')) : NaN;
+}
+function calcBmi(gewicht) {
+    if (!settings.groesse) return 0;
+    var m = settings.groesse / 100;
+    return parseFloat((gewicht / (m * m)).toFixed(1));
 }
 
-function formatDateFull(dateString) {
-    var date = new Date(dateString);
-    var day = String(date.getDate()).padStart(2, '0');
-    var month = String(date.getMonth() + 1).padStart(2, '0');
-    var year = date.getFullYear();
-    return day + '.' + month + '.' + year;
+var toastTimer, undoFn = null;
+function toast(text, undo) {
+    clearTimeout(toastTimer);
+    undoFn = undo || null;
+    $('toastText').textContent = text;
+    $('toastUndo').classList.toggle('hidden', !undo);
+    $('toast').classList.add('show');
+    toastTimer = setTimeout(hideToast, undo ? 8000 : 4000);
 }
-
-function formatTime(isoString) {
-    if (!isoString) return '';
-    var d = new Date(isoString);
-    var h = String(d.getHours()).padStart(2, '0');
-    var m = String(d.getMinutes()).padStart(2, '0');
-    return h + ':' + m;
-}
-
-function getLastValidValue(field, beforeDate) {
-    if (measurements.length === 0) return null;
-    var targetDate = new Date(beforeDate);
-    var sorted = measurements.slice().filter(function(m) { return new Date(m.datum) < targetDate; })
-        .sort(function(a, b) { return new Date(b.datum) - new Date(a.datum); });
-    for (var i = 0; i < sorted.length; i++) {
-        var value = sorted[i][field];
-        if (value !== null && value !== undefined && typeof value === 'number' && !isNaN(value) && value > 0) {
-            return value;
-        }
-    }
-    return null;
-}
+function hideToast() { $('toast').classList.remove('show'); undoFn = null; }
+function undoLast() { var f = undoFn; hideToast(); if (f) f(); }
 
 // ==========================================
-// GEWICHT: Messung speichern (unveränderte Logik)
+// GEWICHT
 // ==========================================
+function measurementOn(datum) { return measurements.find(function(m) { return m.datum === datum; }); }
+
+function lastBefore(field, datum) {
+    var list = measurements.filter(function(m) { return m.datum < datum && isNum(m[field]) && m[field] > 0; }).sort(byDate);
+    return list.length ? list[list.length - 1] : null;
+}
+
+// Zeigt die Messung des gewählten Tages, sonst das letzte Gewicht als Vorschlag
+function loadWeightForm() {
+    var datum = $('datum').value;
+    if (!datum) return;
+    var m = measurementOn(datum), prev = lastBefore('gewicht', datum);
+    var g = m ? m.gewicht : prev ? prev.gewicht : null;
+    $('gewicht-input').value = g === null ? '' : g % 1 ? numDe(g) : de(g);
+    [['muskelanteil', 'muskelanteil'], ['fettanteil', 'fettanteil']].forEach(function(f) {
+        var last = lastBefore(f[1], datum);
+        $(f[0]).value = m && isNum(m[f[1]]) ? numDe(m[f[1]]) : '';
+        $(f[0]).placeholder = last ? de(last[f[1]]) : '–';
+    });
+    updateWeightMeta();
+}
+
+function updateWeightMeta() {
+    var datum = $('datum').value || todayIso();
+    var prev = lastBefore('gewicht', datum), w = parseNum($('gewicht-input').value);
+    $('weightMeta').innerHTML =
+        '<span>' + (measurementOn(datum) ? 'Für diesen Tag gespeichert' : prev ? 'Zuletzt <strong>' + de(prev.gewicht) + ' kg</strong>' : 'Noch keine Messung') + '</span>' +
+        '<span>BMI <strong>' + (w && settings.groesse ? de(calcBmi(w)) : '–') + '</strong></span>';
+}
+
+function stepWeight(delta) {
+    var w = parseNum($('gewicht-input').value) || 0;
+    $('gewicht-input').value = de(Math.max(0, round1(w + delta)));
+    updateWeightMeta();
+}
+
+// Prüft Formularwerte. Gibt eine Messung zurück oder zeigt den Grund.
+function readMeasurement(datumId, gewichtId, muskelId, fettId) {
+    var datum = $(datumId).value, g = parseNum($(gewichtId).value), m = parseNum($(muskelId).value), f = parseNum($(fettId).value);
+    if (!datum) { toast('Bitte ein Datum wählen.'); return null; }
+    if (!(g >= 20 && g <= 400)) { toast('Bitte ein Gewicht zwischen 20 und 400 kg eingeben.'); return null; }
+    if ((m !== null && !(m > 0 && m < 100)) || (f !== null && !(f > 0 && f < 100))) { toast('Muskel- und Fettanteil bitte in Prozent eingeben.'); return null; }
+    if (!settings.groesse) { toast('Bitte zuerst deine Körpergröße angeben.'); hideEditModal(); switchTab('einstellungen'); return null; }
+    return { datum: datum, gewicht: g, muskelanteil: m, fettanteil: f, bmi: calcBmi(g) };
+}
+
 function saveMeasurement() {
-    var datum = document.getElementById('datum').value;
-    var gewicht = parseFloat(document.getElementById('gewicht-input').value);
-    var muskelanteilInput = document.getElementById('muskelanteil').value;
-    var fettanteilInput = document.getElementById('fettanteil').value;
+    var m = readMeasurement('datum', 'gewicht-input', 'muskelanteil', 'fettanteil');
+    if (!m) return;
+    var before = measurements;
+    if (!commit(measurements.filter(function(x) { return x.datum !== m.datum; }).concat(m), exercises)) return;
+    loadWeightForm();
+    toast('Messung für ' + formatDate(m.datum) + ' gespeichert', function() { commit(before, exercises); loadWeightForm(); });
+}
 
-    if (!datum || !gewicht || isNaN(gewicht)) {
-        alert('Bitte gib mindestens Datum und Gewicht ein!');
-        return;
-    }
-
-    if (!settings.groesse) {
-        alert('Bitte gib zuerst deine Körpergröße in den Einstellungen an!');
-        switchTab('einstellungen');
-        return;
-    }
-
-    var muskelanteil = null;
-    var fettanteil = null;
-
-    if (muskelanteilInput !== '' && !isNaN(parseFloat(muskelanteilInput))) {
-        muskelanteil = parseFloat(muskelanteilInput);
-    }
-    if (fettanteilInput !== '' && !isNaN(parseFloat(fettanteilInput))) {
-        fettanteil = parseFloat(fettanteilInput);
-    }
-
-    var groesseM = settings.groesse / 100;
-    var bmi = gewicht / (groesseM * groesseM);
-
-    var existingIndex = measurements.findIndex(function(m) { return m.datum === datum; });
-
-    var measurement = {
-        datum: datum,
-        gewicht: gewicht,
-        muskelanteil: muskelanteil,
-        fettanteil: fettanteil,
-        bmi: parseFloat(bmi.toFixed(1))
-    };
-
-    if (existingIndex >= 0) {
-        measurements[existingIndex] = measurement;
-    } else {
-        measurements.push(measurement);
-    }
-
-    measurements.sort(function(a, b) { return new Date(a.datum) - new Date(b.datum); });
-    localStorage.setItem('measurements', JSON.stringify(measurements));
-
-    document.getElementById('gewicht-input').value = '';
-    document.getElementById('muskelanteil').value = '';
-    document.getElementById('fettanteil').value = '';
-
-    var tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    document.getElementById('datum').valueAsDate = tomorrow;
-
-    alert('Messung gespeichert!');
-    updateCharts();
-    updateDataTable();
+var editingDate = null;
+function editMeasurement(datum) {
+    var m = measurementOn(datum);
+    if (!m) return;
+    editingDate = datum;
+    $('editDatum').value = m.datum;
+    $('editGewicht').value = numDe(m.gewicht);
+    $('editMuskelanteil').value = isNum(m.muskelanteil) ? numDe(m.muskelanteil) : '';
+    $('editFettanteil').value = isNum(m.fettanteil) ? numDe(m.fettanteil) : '';
+    $('editModal').classList.add('active');
+}
+function hideEditModal() { $('editModal').classList.remove('active'); editingDate = null; }
+function saveEditedMeasurement() {
+    var m = readMeasurement('editDatum', 'editGewicht', 'editMuskelanteil', 'editFettanteil');
+    if (!m) return;
+    if (m.datum !== editingDate && measurementOn(m.datum)) { toast('Für dieses Datum gibt es schon eine Messung.'); return; }
+    var old = editingDate;
+    if (!commit(measurements.filter(function(x) { return x.datum !== old; }).concat(m), exercises)) return;
+    hideEditModal();
+    loadWeightForm();
+    toast('Messung aktualisiert');
+}
+function deleteMeasurement(datum) {
+    var gone = measurementOn(datum);
+    if (!gone || !commit(measurements.filter(function(m) { return m.datum !== datum; }), exercises)) return;
+    loadWeightForm();
+    toast('Messung gelöscht', function() {
+        if (!measurementOn(datum)) commit(measurements.concat(gone), exercises);
+        loadWeightForm();
+    });
 }
 
 // ==========================================
-// TRAINING: Übung speichern
+// TRAINING
 // ==========================================
 function setExerciseType(typ) {
-    currentExerciseType = typ;
-    var btnL = document.getElementById('toggleLiegestuetze');
-    var btnK = document.getElementById('toggleKniebeugen');
-    if (btnL) btnL.classList.toggle('active', typ === 'liegestuetze');
-    if (btnK) btnK.classList.toggle('active', typ === 'kniebeugen');
+    ['liegestuetze', 'kniebeugen'].forEach(function(t) { $('ex-' + t).classList.toggle('open', t === typ); });
+}
+function stepReps(typ, delta) {
+    var input = $('reps-' + typ);
+    input.value = Math.max(0, (parseInt(input.value, 10) || 0) + delta);
 }
 
-function stepReps(amount) {
-    var input = document.getElementById('repsInput');
-    if (!input) return;
-    var current = parseInt(input.value) || 0;
-    var newVal = Math.max(0, current + amount);
-    input.value = newVal;
-}
-
-function saveExercise() {
-    var datum = document.getElementById('trainingDatum').value;
-    var reps = parseInt(document.getElementById('repsInput').value);
-
-    if (!datum) {
-        alert('Bitte wähle ein Datum!');
-        return;
-    }
-    if (!reps || reps <= 0) {
-        alert('Bitte gib eine gültige Wiederholungszahl ein!');
-        return;
-    }
-
-    var exercise = {
-        id: generateId(),
-        datum: datum,
-        typ: currentExerciseType,
-        wiederholungen: reps,
-        zeitstempel: new Date().toISOString()
-    };
-
-    exercises.push(exercise);
-    exercises.sort(function(a, b) { return new Date(b.zeitstempel) - new Date(a.zeitstempel); });
-    localStorage.setItem('exercises', JSON.stringify(exercises));
-
-    // Reset input
-    document.getElementById('repsInput').value = '10';
-
-    updateDaySummary();
-    alert('Einheit gespeichert!');
+function saveExercise(typ) {
+    var datum = $('trainingDatum').value;
+    var n = typ === 'hanteltraining' ? 1 : parseNum($('reps-' + typ).value);
+    if (!datum) { toast('Bitte ein Datum wählen.'); return; }
+    if (!(n > 0) || n % 1) { toast('Bitte eine Wiederholungszahl eingeben.'); return; }
+    var entry = { id: generateId(), datum: datum, typ: typ, wiederholungen: n, zeitstempel: new Date().toISOString() };
+    if (!commit(measurements, [entry].concat(exercises))) return;
+    if (typ !== 'hanteltraining') $('reps-' + typ).value = '10';
+    toast(typ === 'hanteltraining' ? 'Hanteltraining eingetragen' : n + ' ' + exInfo(typ).name + ' eingetragen',
+        function() { commit(measurements, exercises.filter(function(e) { return e.id !== entry.id; })); });
 }
 
 function deleteExercise(id) {
-    if (confirm('Einheit löschen?')) {
-        exercises = exercises.filter(function(e) { return e.id !== id; });
-        localStorage.setItem('exercises', JSON.stringify(exercises));
-        updateDaySummary();
-        updateExerciseDataTable();
-        updateCharts();
-    }
+    var gone = exercises.filter(function(e) { return e.id === id; });
+    hideEditExerciseModal();
+    if (!gone.length || !commit(measurements, exercises.filter(function(e) { return e.id !== id; }))) return;
+    toast('Einheit gelöscht', function() { commit(measurements, gone.concat(exercises)); });
+}
+
+function sumOf(list, typ) {
+    return list.reduce(function(s, e) { return e.typ === typ ? s + (e.wiederholungen || 0) : s; }, 0);
+}
+
+function unitRow(e) {
+    var info = exInfo(e.typ);
+    return '<div class="unit ' + info.cls + '"><span class="dot"></span><time>' + formatTime(e.zeitstempel) + '</time>' +
+        '<span class="t">' + esc(info.name) + '</span><strong>' + amount(e.typ, e.wiederholungen) + '</strong>' +
+        '<button class="icon-btn" data-edit="' + esc(e.id) + '" aria-label="' + esc(info.name) + ' bearbeiten"><svg class="i" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></svg></button></div>';
 }
 
 function updateDaySummary() {
-    var datumEl = document.getElementById('trainingDatum');
-    if (!datumEl) return;
-    var datum = datumEl.value;
+    var datum = $('trainingDatum').value;
     if (!datum) return;
-
-    var dayExercises = exercises.filter(function(e) { return e.datum === datum; });
-
-    // Kumulierte Summen
-    var totalLiegestuetze = 0;
-    var totalKniebeugen = 0;
-    dayExercises.forEach(function(e) {
-        if (e.typ === 'liegestuetze') totalLiegestuetze += (e.wiederholungen || 0);
-        if (e.typ === 'kniebeugen') totalKniebeugen += (e.wiederholungen || 0);
-    });
-
-    var totalsEl = document.getElementById('dayTotals');
-    if (totalsEl) {
-        totalsEl.innerHTML =
-            '<div class="day-total-card">' +
-                '<div class="day-total-icon">💪</div>' +
-                '<div class="day-total-value">' + totalLiegestuetze + '</div>' +
-                '<div class="day-total-label">Liegestütze</div>' +
-            '</div>' +
-            '<div class="day-total-card">' +
-                '<div class="day-total-icon">🦵</div>' +
-                '<div class="day-total-value">' + totalKniebeugen + '</div>' +
-                '<div class="day-total-label">Kniebeugen</div>' +
-            '</div>';
-    }
-
-    // Session-Liste (neueste zuerst)
-    var sorted = dayExercises.slice().sort(function(a, b) {
-        return new Date(b.zeitstempel) - new Date(a.zeitstempel);
-    });
-
-    var listEl = document.getElementById('sessionList');
-    if (!listEl) return;
-
-    if (sorted.length === 0) {
-        listEl.innerHTML = '<div class="no-data" style="padding: 15px;">Noch keine Einheiten für diesen Tag</div>';
-        return;
-    }
-
-    var html = '';
-    sorted.forEach(function(e) {
-        var icon = e.typ === 'liegestuetze' ? '💪' : '🦵';
-        var label = e.typ === 'liegestuetze' ? 'Liegestütze' : 'Kniebeugen';
-        html += '<div class="session-item">' +
-            '<div class="session-info">' +
-                '<span class="session-type-icon">' + icon + '</span>' +
-                '<div class="session-details">' +
-                    '<div class="reps">' + e.wiederholungen + ' ' + label + '</div>' +
-                    '<div class="time">' + formatTime(e.zeitstempel) + '</div>' +
-                '</div>' +
-            '</div>' +
-            '<div class="session-actions">' +
-                '<button class="edit-btn" onclick="editExercise(\'' + e.id + '\')" >✏️</button>' +
-                '<button class="delete-btn" onclick="deleteExercise(\'' + e.id + '\')" >🗑️</button>' +
-            '</div>' +
-        '</div>';
-    });
-    listEl.innerHTML = html;
+    var day = exercises.filter(function(e) { return e.datum === datum; }).sort(newestFirst);
+    $('sum-liegestuetze').textContent = sumOf(day, 'liegestuetze');
+    $('sum-kniebeugen').textContent = sumOf(day, 'kniebeugen');
+    $('sum-hanteltraining').textContent = units(sumOf(day, 'hanteltraining'));
+    $('dayTitle').textContent = datum === todayIso() ? 'Heute' : formatDateFull(datum);
+    $('sessionList').innerHTML = day.length ? day.map(unitRow).join('') : '<div class="empty">Noch keine Einheiten an diesem Tag</div>';
 }
 
-// ==========================================
-// TRAINING: Bearbeiten
-// ==========================================
-var editingExerciseId = null;
+function onUnitClick(ev) {
+    var edit = ev.target.closest('[data-edit]'), day = ev.target.closest('[data-day]');
+    if (edit) editExercise(edit.getAttribute('data-edit'));
+    else if (day) day.nextElementSibling.classList.toggle('hidden');
+}
 
+var editingExerciseId = null;
 function editExercise(id) {
     var ex = exercises.find(function(e) { return e.id === id; });
     if (!ex) return;
-
     editingExerciseId = id;
-    document.getElementById('editExDatum').value = ex.datum;
-    document.getElementById('editExTyp').value = ex.typ;
-    document.getElementById('editExReps').value = ex.wiederholungen;
-    document.getElementById('editExerciseModal').classList.add('active');
+    $('editExDatum').value = ex.datum;
+    $('editExTyp').value = ex.typ;
+    $('editExReps').value = ex.wiederholungen;
+    updateEditExLabel();
+    $('editExerciseModal').classList.add('active');
 }
-
-function hideEditExerciseModal() {
-    document.getElementById('editExerciseModal').classList.remove('active');
-    editingExerciseId = null;
+function updateEditExLabel() {
+    $('editExRepsLabel').textContent = $('editExTyp').value === 'hanteltraining' ? 'Einheiten' : 'Wiederholungen';
 }
-
+function hideEditExerciseModal() { $('editExerciseModal').classList.remove('active'); editingExerciseId = null; }
 function saveEditedExercise() {
-    var datum = document.getElementById('editExDatum').value;
-    var typ = document.getElementById('editExTyp').value;
-    var reps = parseInt(document.getElementById('editExReps').value);
-
-    if (!datum || !typ || !reps || reps <= 0) {
-        alert('Bitte fülle alle Felder korrekt aus!');
-        return;
-    }
-
-    var index = exercises.findIndex(function(e) { return e.id === editingExerciseId; });
-    if (index === -1) {
-        alert('Fehler: Einheit nicht gefunden!');
-        return;
-    }
-
-    exercises[index].datum = datum;
-    exercises[index].typ = typ;
-    exercises[index].wiederholungen = reps;
-    localStorage.setItem('exercises', JSON.stringify(exercises));
-
+    var datum = $('editExDatum').value, typ = $('editExTyp').value, n = parseNum($('editExReps').value), id = editingExerciseId;
+    if (!datum || !typ || !(n > 0) || n % 1) { toast('Bitte alle Felder korrekt ausfüllen.'); return; }
+    if (!commit(measurements, exercises.map(function(e) {
+        return e.id === id ? Object.assign({}, e, { datum: datum, typ: typ, wiederholungen: n }) : e;
+    }))) return;
     hideEditExerciseModal();
-    alert('Einheit aktualisiert!');
-    updateDaySummary();
-    updateExerciseDataTable();
-    updateCharts();
+    toast('Einheit aktualisiert');
 }
 
 // ==========================================
 // Einstellungen
 // ==========================================
-function saveSettings() {
-    var geschlecht = document.getElementById('geschlecht').value;
-    var groesse = parseFloat(document.getElementById('groesse').value);
-
-    if (!geschlecht || !groesse) {
-        alert('Bitte fülle alle Felder aus!');
-        return;
-    }
-
-    settings = { geschlecht: geschlecht, groesse: groesse };
+var pickedSex = '';
+function pickSex(sex) {
+    pickedSex = sex;
+    $('sexMann').classList.toggle('active', sex === 'mann');
+    $('sexFrau').classList.toggle('active', sex === 'frau');
+}
+function applySettings(s) {
+    settings = s;
     localStorage.setItem('settings', JSON.stringify(settings));
-
-    measurements = measurements.map(function(m) {
-        var groesseM = groesse / 100;
-        var bmi = m.gewicht / (groesseM * groesseM);
-        return Object.assign({}, m, { bmi: parseFloat(bmi.toFixed(1)) });
-    });
-
-    localStorage.setItem('measurements', JSON.stringify(measurements));
-    alert('Einstellungen gespeichert!');
-    updateCharts();
-    updateDataTable();
+    pickSex(settings.geschlecht || '');
+    $('groesse').value = settings.groesse ? numDe(settings.groesse) : '';
+}
+function saveSettings() {
+    var groesse = parseNum($('groesse').value);
+    if (!pickedSex || !(groesse >= 100 && groesse <= 250)) { toast('Bitte Geschlecht und Größe (100 bis 250 cm) angeben.'); return; }
+    applySettings({ geschlecht: pickedSex, groesse: groesse });
+    if (commit(measurements.map(function(m) { return Object.assign({}, m, { bmi: calcBmi(m.gewicht) }); }), exercises)) toast('Einstellungen gespeichert');
 }
 
 // ==========================================
-// Zeitraum-Verwaltung
+// Zeitraum
 // ==========================================
 var currentTimeRange = 7;
-var customRangeActive = false;
+var customRange = null;
 
-function setTimeRange(days, ev) {
+function markTimeButton(btn) {
+    document.querySelectorAll('.time-btn').forEach(function(b) { b.classList.toggle('active', b === btn); });
+}
+function setTimeRange(days) {
     currentTimeRange = days;
-    customRangeActive = false;
-    document.querySelectorAll('.time-btn').forEach(function(btn) { btn.classList.remove('active'); });
-    var evt = ev || (typeof event !== 'undefined' ? event : null);
-    if (evt && evt.target) evt.target.classList.add('active');
-    var cr = document.getElementById('customRange');
-    if (cr) cr.classList.remove('active');
+    customRange = null;
+    markTimeButton(document.querySelector('.time-btn[data-days="' + days + '"]'));
+    $('customRange').classList.remove('active');
     updateCharts();
 }
-
 function toggleCustomRange() {
-    var customRange = document.getElementById('customRange');
-    var customBtn = document.getElementById('customBtn');
-
-    if (customRange.classList.contains('active')) {
-        customRange.classList.remove('active');
-        customBtn.classList.remove('active');
-        customRangeActive = false;
-    } else {
-        customRange.classList.add('active');
-        customBtn.classList.add('active');
-        var today = new Date();
-        var monthAgo = new Date();
-        monthAgo.setMonth(monthAgo.getMonth() - 1);
-        document.getElementById('dateTo').valueAsDate = today;
-        document.getElementById('dateFrom').valueAsDate = monthAgo;
+    if ($('customRange').classList.toggle('active') && !$('dateFrom').value) {
+        $('dateTo').value = todayIso();
+        $('dateFrom').value = addDays(todayIso(), -30);
     }
 }
-
 function applyCustomRange() {
-    var dateFrom = document.getElementById('dateFrom').value;
-    var dateTo = document.getElementById('dateTo').value;
-    if (!dateFrom || !dateTo) { alert('Bitte wähle beide Daten aus!'); return; }
-    if (new Date(dateFrom) > new Date(dateTo)) { alert('Das Start-Datum muss vor dem End-Datum liegen!'); return; }
-    customRangeActive = true;
-    document.querySelectorAll('.time-btn').forEach(function(btn) {
-        if (btn.id !== 'customBtn') btn.classList.remove('active');
-    });
+    var from = $('dateFrom').value, to = $('dateTo').value;
+    if (!from || !to) { toast('Bitte beide Daten wählen.'); return; }
+    if (from > to) { toast('Das Startdatum muss vor dem Enddatum liegen.'); return; }
+    customRange = { start: from, end: to };
+    markTimeButton($('customBtn'));
     updateCharts();
 }
-
-// ==========================================
-// Datenfilter
-// ==========================================
 function getDateRange() {
-    var startDate, endDate;
-    if (customRangeActive) {
-        startDate = new Date(document.getElementById('dateFrom').value);
-        endDate = new Date(document.getElementById('dateTo').value);
-        endDate.setHours(23, 59, 59, 999);
-    } else {
-        endDate = new Date();
-        endDate.setHours(23, 59, 59, 999);
-        startDate = new Date(endDate);
-        startDate.setDate(startDate.getDate() - currentTimeRange);
-        startDate.setHours(0, 0, 0, 0);
-    }
-    return { start: startDate, end: endDate };
+    return customRange || { start: addDays(todayIso(), 1 - currentTimeRange), end: todayIso() };
 }
-
-function getFilteredData() {
-    if (measurements.length === 0) return [];
-    var range = getDateRange();
-    var filtered = measurements.filter(function(m) {
-        var mDate = new Date(m.datum);
-        return mDate >= range.start && mDate <= range.end;
-    });
-    return filtered.sort(function(a, b) { return new Date(a.datum) - new Date(b.datum); });
-}
-
-function getFilteredExercises() {
-    if (exercises.length === 0) return [];
-    var range = getDateRange();
-    return exercises.filter(function(e) {
-        var eDate = new Date(e.datum);
-        return eDate >= range.start && eDate <= range.end;
-    });
-}
-
-// Aggregiere Trainings pro Tag und Typ
-function aggregateExercises(typ) {
-    var filtered = getFilteredExercises().filter(function(e) { return e.typ === typ; });
-    var dayMap = {};
-    filtered.forEach(function(e) {
-        if (!dayMap[e.datum]) dayMap[e.datum] = 0;
-        dayMap[e.datum] += (e.wiederholungen || 0);
-    });
-
-    // Sortiert nach Datum
-    var dates = Object.keys(dayMap).sort(function(a, b) { return new Date(a) - new Date(b); });
-    return {
-        labels: dates.map(function(d) { return formatDate(d); }),
-        values: dates.map(function(d) { return dayMap[d]; })
-    };
+function inRange(list) {
+    var r = getDateRange();
+    return list.filter(function(x) { return x.datum >= r.start && x.datum <= r.end; }).sort(byDate);
 }
 
 // ==========================================
-// Charts
+// Ergebnisse
 // ==========================================
-var chartGewicht, chartMuskel, chartFett, chartBMI, chartLiegestuetze, chartKniebeugen;
-
-function updateCharts() {
-    var data = getFilteredData();
-
-    if (data.length === 0) {
-        ['chartGewicht', 'chartMuskel', 'chartFett', 'chartBMI'].forEach(function(id) {
-            var canvas = document.getElementById(id);
-            if (!canvas) return;
-            var ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.font = '14px Arial';
-            ctx.fillStyle = '#666';
-            ctx.textAlign = 'center';
-            ctx.fillText('Keine Daten verfügbar', canvas.width / 2, canvas.height / 2);
-        });
-    } else {
-        var labels = data.map(function(m) { return formatDate(m.datum); });
-        var gewichtData = data.map(function(m) { return m.gewicht; });
-        var bmiData = data.map(function(m) { return m.bmi; });
-
-        function forwardFillAfterFirstValue(series) {
-            var last = null;
-            return series.map(function(v) {
-                var val = (typeof v === 'number' && !Number.isNaN(v)) ? v : null;
-                if (val === null) {
-                    return last === null ? null : last;
-                } else {
-                    last = val;
-                    return val;
-                }
-            });
-        }
-
-        var muskelRaw = data.map(function(m) { return (typeof m.muskelanteil === 'number' && !Number.isNaN(m.muskelanteil)) ? m.muskelanteil : null; });
-        var fettRaw = data.map(function(m) { return (typeof m.fettanteil === 'number' && !Number.isNaN(m.fettanteil)) ? m.fettanteil : null; });
-        var muskelDataFF = forwardFillAfterFirstValue(muskelRaw);
-        var fettDataFF = forwardFillAfterFirstValue(fettRaw);
-
-        function trimLeadingNulls(labelsArr) {
-            var seriesArr = Array.prototype.slice.call(arguments, 1);
-            var firstIndex = 0;
-            var n = labelsArr.length;
-            for (; firstIndex < n; firstIndex++) {
-                var found = false;
-                for (var si = 0; si < seriesArr.length; si++) {
-                    if (seriesArr[si][firstIndex] != null) { found = true; break; }
-                }
-                if (found) break;
-            }
-            return {
-                labels: labelsArr.slice(firstIndex),
-                series: seriesArr.map(function(s) { return s.slice(firstIndex); })
-            };
-        }
-
-        var trimmedMuskelFett = trimLeadingNulls(labels, muskelDataFF, fettDataFF);
-
-        updateLineChart('chartGewicht', 'chartGewichtRef', labels, gewichtData, 'Gewicht (kg)', '#3b82f6', null);
-
-        var muskelRange = getHealthyMuscleRange();
-        updateLineChart('chartMuskel', 'chartMuskelRef', trimmedMuskelFett.labels, trimmedMuskelFett.series[0], 'Muskelanteil (%)', '#10b981', muskelRange);
-        var muskelLabelEl = document.getElementById('muskelLabel');
-        if (muskelLabelEl) muskelLabelEl.style.display = muskelRange ? 'block' : 'none';
-
-        var fettRange = getHealthyFatRange();
-        updateLineChart('chartFett', 'chartFettRef', trimmedMuskelFett.labels, trimmedMuskelFett.series[1], 'Fettanteil (%)', '#f59e0b', fettRange);
-        var fettLabelEl = document.getElementById('fettLabel');
-        if (fettLabelEl) fettLabelEl.style.display = fettRange ? 'block' : 'none';
-
-        var bmiRange = { min: 18.5, max: 24.9 };
-        updateLineChart('chartBMI', 'chartBMIRef', labels, bmiData, 'BMI', '#8b5cf6', bmiRange);
-        var bmiLabelEl = document.getElementById('bmiLabel');
-        if (bmiLabelEl) bmiLabelEl.style.display = 'block';
-    }
-
-    // Trainings-Charts
-    updateExerciseCharts();
-}
-
-function updateLineChart(canvasId, refKey, labels, data, label, color, healthyRange) {
-    var canvas = document.getElementById(canvasId);
-    if (!canvas) return;
-    var ctx = canvas.getContext('2d');
-
-    // Destroy existing
-    if (window[refKey]) window[refKey].destroy();
-
-    var datasets = [{
-        label: label,
-        data: data,
-        borderColor: color,
-        backgroundColor: color + '20',
-        tension: 0.4,
-        fill: true,
-        pointRadius: 4,
-        pointHoverRadius: 6,
-        spanGaps: true
-    }];
-
-    if (healthyRange) {
-        datasets.push({
-            label: 'Gesunder Bereich (Min)',
-            data: new Array(data.length).fill(healthyRange.min),
-            borderColor: '#22c55e',
-            borderWidth: 1,
-            borderDash: [5, 5],
-            fill: false,
-            pointRadius: 0,
-            pointHoverRadius: 0
-        });
-        datasets.push({
-            label: 'Gesunder Bereich (Max)',
-            data: new Array(data.length).fill(healthyRange.max),
-            borderColor: '#22c55e',
-            borderWidth: 1,
-            borderDash: [5, 5],
-            fill: '-1',
-            backgroundColor: '#22c55e10',
-            pointRadius: 0,
-            pointHoverRadius: 0
-        });
-    }
-
-    window[refKey] = new Chart(ctx, {
-        type: 'line',
-        data: { labels: labels, datasets: datasets },
-        options: {
-            responsive: true,
-            maintainAspectRatio: true,
-            aspectRatio: 2,
-            plugins: {
-                legend: { display: false },
-                tooltip: {
-                    mode: 'index',
-                    intersect: false,
-                    callbacks: {
-                        label: function(context) {
-                            if (context.datasetIndex === 0) return label + ': ' + context.parsed.y.toFixed(1);
-                            return null;
-                        }
-                    },
-                    filter: function(tooltipItem) { return tooltipItem.datasetIndex === 0; }
-                }
-            },
-            scales: {
-                y: { beginAtZero: false, ticks: { font: { size: 10 } } },
-                x: { ticks: { font: { size: 9 }, maxRotation: 45, minRotation: 45 } }
-            }
-        }
-    });
-}
-
-function updateExerciseCharts() {
-    var liegestuetzeData = aggregateExercises('liegestuetze');
-    var kniebeugenData = aggregateExercises('kniebeugen');
-
-    updateBarChart('chartLiegestuetze', 'chartLiegestuetzeRef', liegestuetzeData.labels, liegestuetzeData.values, 'Liegestütze', '#667eea');
-    updateBarChart('chartKniebeugen', 'chartKniebeugenRef', kniebeugenData.labels, kniebeugenData.values, 'Kniebeugen', '#764ba2');
-}
-
-function updateBarChart(canvasId, refKey, labels, data, label, color) {
-    var canvas = document.getElementById(canvasId);
-    if (!canvas) return;
-    var ctx = canvas.getContext('2d');
-
-    if (window[refKey]) window[refKey].destroy();
-
-    if (labels.length === 0) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.font = '14px Arial';
-        ctx.fillStyle = '#666';
-        ctx.textAlign = 'center';
-        ctx.fillText('Keine Trainingsdaten', canvas.width / 2, canvas.height / 2);
-        return;
-    }
-
-    window[refKey] = new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: labels,
-            datasets: [{
-                label: label,
-                data: data,
-                backgroundColor: color + 'cc',
-                borderColor: color,
-                borderWidth: 1,
-                borderRadius: 6
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: true,
-            aspectRatio: 2,
-            plugins: {
-                legend: { display: false },
-                tooltip: {
-                    callbacks: {
-                        label: function(context) { return context.parsed.y + ' Wdh.'; }
-                    }
-                }
-            },
-            scales: {
-                y: { beginAtZero: true, ticks: { font: { size: 10 }, stepSize: 5 } },
-                x: { ticks: { font: { size: 9 }, maxRotation: 45, minRotation: 45 } }
-            }
-        }
-    });
-}
+var BODY = [
+    { key: 'Muskel', field: 'muskelanteil', name: 'Muskelanteil', unit: ' %', range: getHealthyMuscleRange },
+    { key: 'Fett', field: 'fettanteil', name: 'Fettanteil', unit: ' %', range: getHealthyFatRange },
+    { key: 'BMI', field: 'bmi', name: 'BMI', unit: '', range: function() { return { min: 18.5, max: 24.9 }; } }
+];
 
 function getHealthyMuscleRange() {
     if (!settings.geschlecht) return null;
     return settings.geschlecht === 'mann' ? { min: 33, max: 39 } : { min: 28, max: 34 };
 }
-
 function getHealthyFatRange() {
     if (!settings.geschlecht) return null;
     return settings.geschlecht === 'mann' ? { min: 10, max: 20 } : { min: 18, max: 28 };
 }
 
+// Halbkreis: das mittlere Drittel ist immer der gesunde Bereich
+function gaugeSvg(value, r) {
+    function pt(f, rad) {
+        var a = Math.PI * (1 - f);
+        return (70 + rad * Math.cos(a)).toFixed(1) + ' ' + (70 - rad * Math.sin(a)).toFixed(1);
+    }
+    function arc(a, b, color) {
+        return '<path d="M' + pt(a, 56) + 'A56 56 0 0 1 ' + pt(b, 56) + '" fill="none" style="stroke:var(' + color + ')" stroke-width="13"/>';
+    }
+    var svg = '<svg viewBox="0 0 140 84" width="136" aria-hidden="true">';
+    if (r) {
+        svg += arc(0, 0.323, '--track') + arc(0.343, 0.657, '--ok') + arc(0.677, 1, '--track');
+        if (value !== null) {
+            var width = r.max - r.min;
+            var f = Math.min(0.98, Math.max(0.02, (value - r.min + width) / (3 * width)));
+            var p = pt(f, 56).split(' ');
+            svg += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="9.5" style="fill:var(--marker);stroke:var(--card)" stroke-width="3"/>';
+        }
+    } else svg += arc(0, 1, '--track');
+    return svg + '<text x="70" y="70" text-anchor="middle" font-size="29">' + (value === null ? '–' : de(value)) + '</text></svg>';
+}
+
+function healthState(value, r) {
+    if (!r) return { cls: '', text: 'Geschlecht in den Einstellungen angeben' };
+    var v = round1(value);
+    if (v < r.min) return { cls: 'off', text: '↓ ' + de(r.min - v) + ' unter dem Bereich' };
+    if (v > r.max) return { cls: 'off', text: '↑ ' + de(v - r.max) + ' über dem Bereich' };
+    return { cls: 'ok', text: '✓ Im gesunden Bereich' };
+}
+
+function updateBody(b) {
+    var measured = measurements.filter(function(m) { return isNum(m[b.field]) && m[b.field] > 0; }).sort(byDate);
+    var last = measured[measured.length - 1], r = b.range();
+    $('gauge' + b.key).innerHTML = gaugeSvg(last ? last[b.field] : null, r);
+    var html = '<span class="name">' + b.name + '</span>';
+    if (last) {
+        var st = healthState(last[b.field], r), part = inRange(measured);
+        html += '<div class="state ' + st.cls + '">' + st.text + '</div>';
+        if (r) html += '<div>Gesund: ' + numDe(r.min) + ' bis ' + numDe(r.max) + b.unit + '</div>';
+        html += '<div>Stand ' + formatDateFull(last.datum) + '</div>';
+        if (part.length > 1) html += '<div>' + signed(part[part.length - 1][b.field] - part[0][b.field]) + b.unit + ' im Zeitraum</div>';
+        html += '<div class="more"><span class="more-open">Verlauf anzeigen</span><span class="more-close">Verlauf schließen</span></div>';
+    } else html += '<div>Noch kein Messwert</div>';
+    $('info' + b.key).innerHTML = html;
+
+    if ($('card' + b.key).open) {
+        var pts = inRange(measured);
+        lineChart('chart' + b.key, pts.map(function(m) { return formatDate(m.datum); }), pts.map(function(m) { return m[b.field]; }), b.name, cssColor('--ink'), b.unit, r);
+    }
+}
+
+function updateCharts() {
+    if (!$('ergebnisse').classList.contains('active')) return;
+    var data = inRange(measurements);
+    var last = data[data.length - 1];
+    $('weightNow').innerHTML = last ? de(last.gewicht) + ' <small>kg</small>' : '–';
+    $('weightDiff').textContent = data.length > 1 ? signed(last.gewicht - data[0].gewicht) + ' kg seit ' + formatDateFull(data[0].datum) : '';
+    lineChart('chartGewicht', data.map(function(m) { return formatDate(m.datum); }), data.map(function(m) { return m.gewicht; }), 'Gewicht', cssColor('--w'), ' kg', null);
+    BODY.forEach(updateBody);
+    Object.keys(EXERCISES).forEach(updateExerciseChart);
+}
+
+var charts = {};
+function drawChart(id, empty, config) {
+    if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+    var canvas = $(id), box = canvas.parentNode, note = box.querySelector('.empty');
+    if (note) box.removeChild(note);
+    canvas.style.display = empty ? 'none' : '';
+    if (empty) {
+        box.insertAdjacentHTML('beforeend', '<div class="empty">Keine Daten im gewählten Zeitraum</div>');
+        return;
+    }
+    charts[id] = new Chart(canvas.getContext('2d'), config);
+}
+function axes(yOptions) {
+    return {
+        y: Object.assign({ grid: { color: cssColor('--line'), drawBorder: false } }, yOptions),
+        x: { grid: { display: false }, ticks: { font: { size: 11 }, color: cssColor('--muted'), maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } }
+    };
+}
+
+function lineChart(id, labels, data, name, color, unit, band) {
+    var sets = [{ data: data, borderColor: color, backgroundColor: color + '1F', borderWidth: 2.5, tension: 0.25, fill: !band, pointRadius: data.length > 31 ? 0 : 3, pointHoverRadius: 6, pointBackgroundColor: color }];
+    if (band) {
+        [band.min, band.max].forEach(function(v, i) {
+            sets.push({ data: data.map(function() { return v; }), borderColor: cssColor('--ok'), borderWidth: 1, pointRadius: 0, pointHoverRadius: 0, fill: i ? '-1' : false, backgroundColor: cssColor('--ok') + '26' });
+        });
+    }
+    drawChart(id, !data.length, {
+        type: 'line',
+        data: { labels: labels, datasets: sets },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { display: false }, tooltip: {
+                displayColors: false,
+                filter: function(t) { return t.datasetIndex === 0; },
+                callbacks: { label: function(c) { return name + ': ' + de(c.parsed.y) + unit; } }
+            } },
+            scales: axes({ grace: '10%', ticks: { font: { size: 11 }, color: cssColor('--muted'), maxTicksLimit: 5, callback: function(v) { return numDe(round1(v)); } } })
+        }
+    });
+}
+
+// Bis 120 Tage ein Balken pro Tag, darüber einer pro Monat. Tage ohne Training bleiben leer.
+function updateExerciseChart(typ) {
+    var info = EXERCISES[typ], list = inRange(exercises).filter(function(e) { return e.typ === typ; });
+    var r = getDateRange(), start = r.start, sums = {}, keys = [], monthly = addDays(start, 120) <= r.end;
+    if (list.length && customRange && list[0].datum > start) start = list[0].datum;
+    if (list.length) for (var d = start; d <= r.end; d = addDays(d, 1)) {
+        var k = monthly ? d.slice(0, 7) : d;
+        if (!(k in sums)) { sums[k] = 0; keys.push(k); }
+    }
+    list.forEach(function(e) { sums[monthly ? e.datum.slice(0, 7) : e.datum] += e.wiederholungen || 0; });
+    $('total' + info.chart).textContent = amount(typ, sumOf(list, typ));
+    $('sub' + info.chart).textContent = monthly ? 'pro Monat' : 'pro Tag';
+    drawChart('chart' + info.chart, !list.length, {
+        type: 'bar',
+        data: {
+            labels: keys.map(function(k) { return monthly ? k.slice(5) + '/' + k.slice(2, 4) : formatDate(k); }),
+            datasets: [{ data: keys.map(function(k) { return sums[k]; }), backgroundColor: cssColor(info.color), borderRadius: 4, maxBarThickness: 28 }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { display: false }, tooltip: { displayColors: false, callbacks: { label: function(c) { return amount(typ, c.parsed.y); } } } },
+            scales: axes({ beginAtZero: true, ticks: { font: { size: 11 }, color: cssColor('--muted'), precision: 0, maxTicksLimit: 5 } })
+        }
+    });
+}
 
 // ==========================================
-// Daten-Ansicht: Umschalter, Zeitraum, Monatsgruppen
+// Daten-Ansicht
 // ==========================================
 var dataRangeDays = 30;
+var dataView = 'gewicht';
 var MONATE = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 
 function switchDataView(view) {
-    document.getElementById('dataViewGewicht').style.display = view === 'gewicht' ? '' : 'none';
-    document.getElementById('dataViewTraining').style.display = view === 'training' ? '' : 'none';
-    document.getElementById('switchGewicht').classList.toggle('active', view === 'gewicht');
-    document.getElementById('switchTraining').classList.toggle('active', view === 'training');
+    dataView = view;
+    $('dataViewGewicht').classList.toggle('hidden', view !== 'gewicht');
+    $('dataViewTraining').classList.toggle('hidden', view !== 'training');
+    $('switchGewicht').classList.toggle('active', view === 'gewicht');
+    $('switchTraining').classList.toggle('active', view === 'training');
 }
-
 function setDataRange(days) {
     dataRangeDays = days;
     document.querySelectorAll('.range-btn').forEach(function(b) {
@@ -764,406 +600,400 @@ function setDataRange(days) {
     updateDataTable();
     updateExerciseDataTable();
 }
-
 function filterByRange(items) {
     if (!dataRangeDays) return items;
-    var cutoff = new Date();
-    cutoff.setHours(0, 0, 0, 0);
-    cutoff.setDate(cutoff.getDate() - dataRangeDays);
-    return items.filter(function(x) { return new Date(x.datum) >= cutoff; });
+    var cutoff = addDays(todayIso(), -dataRangeDays);
+    return items.filter(function(x) { return x.datum >= cutoff; });
 }
 
-// items müssen absteigend sortiert sein. Der neueste Monat ist aufgeklappt.
-function renderMonthGroups(items, headHtml, rowFn, metaFn) {
+// items müssen absteigend sortiert sein. Offene Monate bleiben beim Neuzeichnen offen.
+function renderMonths(container, items, headHtml, rowsFn, metaFn) {
+    if (!items.length) { container.innerHTML = '<div class="card empty">Keine Einträge im gewählten Zeitraum</div>'; return; }
+    var known = {};
+    container.querySelectorAll('details').forEach(function(d) { known[d.getAttribute('data-key')] = d.open; });
     var groups = [];
     items.forEach(function(x) {
-        var d = new Date(x.datum);
-        var key = d.getFullYear() + '-' + d.getMonth();
-        var g = groups.length ? groups[groups.length - 1] : null;
-        if (!g || g.key !== key) {
-            g = { key: key, label: MONATE[d.getMonth()] + ' ' + d.getFullYear(), items: [] };
-            groups.push(g);
-        }
+        var key = x.datum.slice(0, 7), g = groups[groups.length - 1];
+        if (!g || g.key !== key) { g = { key: key, items: [] }; groups.push(g); }
         g.items.push(x);
     });
-    return groups.map(function(g, i) {
-        return '<details class="month-group"' + (i === 0 ? ' open' : '') + '>' +
-            '<summary>' + g.label + '<span class="month-meta">' + metaFn(g.items) + '</span></summary>' +
-            '<table class="data-table"><thead><tr>' + headHtml + '</tr></thead><tbody>' +
-            g.items.map(rowFn).join('') + '</tbody></table></details>';
+    container.innerHTML = groups.map(function(g, i) {
+        var open = g.key in known ? known[g.key] : i === 0;
+        return '<details class="card month" data-key="' + g.key + '"' + (open ? ' open' : '') + '><summary><span><strong>' +
+            MONATE[g.key.slice(5) - 1] + ' ' + g.key.slice(0, 4) + '</strong><span class="hint">' + metaFn(g.items) + '</span></span>' +
+            '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7l-7 7"/></svg></summary>' + headHtml + rowsFn(g.items) + '</details>';
     }).join('');
 }
 
-function isValidPct(v) {
-    return typeof v === 'number' && !isNaN(v);
+// Gemessener Wert normal, fortgeschriebener Wert grau, sonst Strich
+function pctCell(value, carried) {
+    if (isNum(value)) return '<span>' + de(value) + ' %</span>';
+    if (isNum(carried)) return '<span class="carried" title="Fortgeschrieben vom letzten Messwert">' + de(carried) + ' %</span>';
+    return '<span>–</span>';
 }
 
-// Gemessener Wert normal, fortgeschriebener Wert grau, sonst '-'
-function pctCell(value, carriedValue) {
-    if (isValidPct(value)) return value.toFixed(1) + '%';
-    if (isValidPct(carriedValue)) return '<span class="carried-value" title="Fortgeschrieben vom letzten Messwert">' + carriedValue.toFixed(1) + '%</span>';
-    return '-';
-}
-
-function noDataInRange() {
-    return '<div class="no-data">Keine Einträge im gewählten Zeitraum</div>';
-}
-
-// ==========================================
-// Daten-Tabelle (Gewicht)
-// ==========================================
-function updateDataTable() {
-    var container = document.getElementById('dataTableContainer');
-    if (!container) return;
-
-    if (measurements.length === 0) {
-        container.innerHTML = '<div class="no-data">Noch keine Gewichtsdaten vorhanden</div>';
-        return;
+// Einträge mit ungültigem Datum (z. B. 2025-09-292) bleiben erhalten und lassen sich hier korrigieren
+function updateBadDates() {
+    function bad(x) { return !parseDate(x.datum); }
+    function row(x, text, fn, key) {
+        return '<div class="unit"><span class="t">„' + esc(x.datum) + '“, ' + esc(text) + '</span><button class="btn" style="width:auto" data-key="' + esc(key) + '" onclick="' + fn + '(this.dataset.key)">Korrigieren</button></div>';
     }
+    var html = measurements.filter(bad).map(function(m) { return row(m, de(m.gewicht) + ' kg', 'editMeasurement', m.datum); }).join('') +
+        exercises.filter(bad).map(function(e) { return row(e, amount(e.typ, e.wiederholungen) + ' ' + exInfo(e.typ).name, 'editExercise', e.id); }).join('');
+    $('badDates').classList.toggle('hidden', !html);
+    $('badDates').innerHTML = '<strong>Ungültiges Datum</strong>' + html;
+}
 
-    // Fehlende Muskel-/Fettwerte mit dem letzten bekannten Wert fortschreiben (wie in den Diagrammen)
-    var carried = {};
-    var lastMuskel = null, lastFett = null;
-    measurements.slice().sort(function(a, b) { return new Date(a.datum) - new Date(b.datum); }).forEach(function(m) {
-        if (isValidPct(m.muskelanteil)) lastMuskel = m.muskelanteil;
-        if (isValidPct(m.fettanteil)) lastFett = m.fettanteil;
-        carried[m.datum] = { muskel: lastMuskel, fett: lastFett };
+function updateDataTable() {
+    updateBadDates();
+    var carried = {}, muskel = null, fett = null;
+    measurements.slice().sort(byDate).forEach(function(m) {
+        if (isNum(m.muskelanteil)) muskel = m.muskelanteil;
+        if (isNum(m.fettanteil)) fett = m.fettanteil;
+        carried[m.datum] = { muskel: muskel, fett: fett };
     });
-
-    var sortedData = filterByRange(measurements.slice().sort(function(a, b) { return new Date(b.datum) - new Date(a.datum); }));
-    if (sortedData.length === 0) { container.innerHTML = noDataInRange(); return; }
-
-    container.innerHTML = renderMonthGroups(sortedData,
-        '<th>Datum</th><th>Gewicht</th><th>Muskel</th><th>Fett</th><th>BMI</th><th>Aktion</th>',
-        function(m) {
-            var c = carried[m.datum] || {};
-            var muskelStr = pctCell(m.muskelanteil, c.muskel);
-            var fettStr = pctCell(m.fettanteil, c.fett);
-            return '<tr>' +
-                '<td>' + formatDateFull(m.datum) + '</td>' +
-                '<td>' + m.gewicht.toFixed(1) + ' kg</td>' +
-                '<td>' + muskelStr + '</td>' +
-                '<td>' + fettStr + '</td>' +
-                '<td>' + m.bmi.toFixed(1) + '</td>' +
-                '<td>' +
-                    '<button class="edit-btn" onclick="editMeasurement(\'' + m.datum + '\')" >✏️</button>' +
-                    '<button class="delete-btn" onclick="deleteMeasurement(\'' + m.datum + '\')" >🗑️</button>' +
-                '</td></tr>';
+    renderMonths($('dataTableContainer'), filterByRange(measurements.slice().sort(byDate).reverse()),
+        '<div class="grid g th"><span>Tag</span><span>Gewicht</span><span>Muskel</span><span>Fett</span><span>BMI</span></div>',
+        function(list) {
+            return list.map(function(m) {
+                var c = carried[m.datum];
+                return '<button class="grid g" data-day="' + esc(m.datum) + '"><span>' + formatDate(m.datum) + '</span><strong>' + de(m.gewicht) + ' kg</strong>' +
+                    pctCell(m.muskelanteil, c.muskel) + pctCell(m.fettanteil, c.fett) + '<span>' + (m.bmi ? de(m.bmi) : '–') + '</span></button>' +
+                    '<div class="btn-row row-actions hidden"><button class="btn" data-edit="' + esc(m.datum) + '">Bearbeiten</button><button class="btn btn-danger" data-del="' + esc(m.datum) + '">Löschen</button></div>';
+            }).join('');
         },
         function(list) {
             var avg = list.reduce(function(s, m) { return s + m.gewicht; }, 0) / list.length;
-            return list.length + ' Einträge · Ø ' + avg.toFixed(1) + ' kg';
+            return list.length + (list.length === 1 ? ' Eintrag' : ' Einträge') + ', Ø ' + de(avg) + ' kg';
         });
 }
-
-function deleteMeasurement(datum) {
-    if (confirm('Möchtest du diese Messung wirklich löschen?')) {
-        measurements = measurements.filter(function(m) { return m.datum !== datum; });
-        localStorage.setItem('measurements', JSON.stringify(measurements));
-        updateDataTable();
-        updateCharts();
-    }
+function onMeasurementClick(ev) {
+    var t = ev.target, edit = t.closest('[data-edit]'), del = t.closest('[data-del]'), day = t.closest('[data-day]');
+    if (edit) editMeasurement(edit.getAttribute('data-edit'));
+    else if (del) deleteMeasurement(del.getAttribute('data-del'));
+    else if (day) day.nextElementSibling.classList.toggle('hidden');
 }
 
-// ==========================================
-// Daten-Tabelle (Training)
-// ==========================================
 function updateExerciseDataTable() {
-    var container = document.getElementById('exerciseTableContainer');
-    if (!container) return;
-
-    if (exercises.length === 0) {
-        container.innerHTML = '<div class="no-data">Noch keine Trainingsdaten vorhanden</div>';
-        return;
-    }
-
-    var sorted = filterByRange(exercises.slice().sort(function(a, b) {
-        var dateCompare = new Date(b.datum) - new Date(a.datum);
-        if (dateCompare !== 0) return dateCompare;
-        return new Date(b.zeitstempel) - new Date(a.zeitstempel);
-    }));
-    if (sorted.length === 0) { container.innerHTML = noDataInRange(); return; }
-
-    container.innerHTML = renderMonthGroups(sorted,
-        '<th>Datum</th><th>Übung</th><th>Wdh.</th><th>Uhrzeit</th><th>Aktion</th>',
-        function(e) {
-            var typLabel = e.typ === 'liegestuetze' ? '💪 Liegst.' : '🦵 Knieb.';
-            return '<tr>' +
-                '<td>' + formatDateFull(e.datum) + '</td>' +
-                '<td>' + typLabel + '</td>' +
-                '<td>' + e.wiederholungen + '</td>' +
-                '<td>' + formatTime(e.zeitstempel) + '</td>' +
-                '<td>' +
-                    '<button class="edit-btn" onclick="editExercise(\'' + e.id + '\')" >✏️</button>' +
-                    '<button class="delete-btn" onclick="deleteExercise(\'' + e.id + '\')" >🗑️</button>' +
-                '</td></tr>';
+    updateBadDates();
+    renderMonths($('exerciseTableContainer'), filterByRange(exercises.slice().sort(newestFirst)),
+        '<div class="grid t th"><span>Tag</span><span>Liegestütze</span><span>Kniebeugen</span><span>Hanteln</span></div>',
+        function(list) {
+            var days = [];
+            list.forEach(function(e) {
+                var d = days[days.length - 1];
+                if (!d || d.datum !== e.datum) { d = { datum: e.datum, items: [] }; days.push(d); }
+                d.items.push(e);
+            });
+            return days.map(function(d) {
+                return '<button class="grid t" data-day="' + esc(d.datum) + '"><span>' + formatDate(d.datum) + '</span>' +
+                    Object.keys(EXERCISES).map(function(t) { return '<strong>' + (sumOf(d.items, t) || '–') + '</strong>'; }).join('') +
+                    '</button><div class="hidden">' + d.items.map(unitRow).join('') + '</div>';
+            }).join('');
         },
         function(list) {
-            var l = 0, k = 0;
-            list.forEach(function(e) { if (e.typ === 'liegestuetze') l += e.wiederholungen; else k += e.wiederholungen; });
-            return '💪 ' + l + ' · 🦵 ' + k;
+            return sumOf(list, 'liegestuetze') + ' Liegest., ' + sumOf(list, 'kniebeugen') + ' Knieb., ' + sumOf(list, 'hanteltraining') + ' Hanteln';
         });
-}
-
-// ==========================================
-// Edit Measurement Modal
-// ==========================================
-var editingDate = null;
-
-function editMeasurement(datum) {
-    var measurement = measurements.find(function(m) { return m.datum === datum; });
-    if (!measurement) return;
-
-    editingDate = datum;
-    document.getElementById('editDatum').value = measurement.datum;
-    document.getElementById('editGewicht').value = measurement.gewicht;
-    document.getElementById('editMuskelanteil').value = (measurement.muskelanteil !== null && measurement.muskelanteil !== undefined) ? measurement.muskelanteil : '';
-    document.getElementById('editFettanteil').value = (measurement.fettanteil !== null && measurement.fettanteil !== undefined) ? measurement.fettanteil : '';
-    document.getElementById('editModal').classList.add('active');
-}
-
-function hideEditModal() {
-    document.getElementById('editModal').classList.remove('active');
-    editingDate = null;
-}
-
-function saveEditedMeasurement() {
-    var datum = document.getElementById('editDatum').value;
-    var gewicht = parseFloat(document.getElementById('editGewicht').value);
-    var muskelanteilInput = document.getElementById('editMuskelanteil').value;
-    var fettanteilInput = document.getElementById('editFettanteil').value;
-
-    if (!datum || !gewicht || isNaN(gewicht)) {
-        alert('Bitte gib mindestens Datum und Gewicht ein!');
-        return;
-    }
-
-    if (!settings.groesse) {
-        alert('Bitte gib zuerst deine Körpergröße in den Einstellungen an!');
-        return;
-    }
-
-    var groesseM = settings.groesse / 100;
-    var bmi = gewicht / (groesseM * groesseM);
-
-    var index = measurements.findIndex(function(m) { return m.datum === editingDate; });
-    if (index === -1) { alert('Fehler: Messung nicht gefunden!'); return; }
-
-    if (datum !== editingDate) {
-        var duplicateIndex = measurements.findIndex(function(m, i) { return m.datum === datum && i !== index; });
-        if (duplicateIndex >= 0) { alert('Für dieses Datum existiert bereits eine Messung!'); return; }
-    }
-
-    var muskelanteil = null;
-    var fettanteil = null;
-    if (muskelanteilInput !== '' && !isNaN(parseFloat(muskelanteilInput))) muskelanteil = parseFloat(muskelanteilInput);
-    if (fettanteilInput !== '' && !isNaN(parseFloat(fettanteilInput))) fettanteil = parseFloat(fettanteilInput);
-
-    measurements[index] = {
-        datum: datum,
-        gewicht: gewicht,
-        muskelanteil: muskelanteil,
-        fettanteil: fettanteil,
-        bmi: parseFloat(bmi.toFixed(1))
-    };
-
-    measurements.sort(function(a, b) { return new Date(a.datum) - new Date(b.datum); });
-    localStorage.setItem('measurements', JSON.stringify(measurements));
-
-    hideEditModal();
-    alert('Messung aktualisiert!');
-    updateCharts();
-    updateDataTable();
 }
 
 // ==========================================
 // Alle Daten löschen
 // ==========================================
-function showDeleteModal() {
-    document.getElementById('deleteModal').classList.add('active');
-}
-
-function hideDeleteModal() {
-    document.getElementById('deleteModal').classList.remove('active');
-}
-
+function showDeleteModal() { $('deleteModal').classList.add('active'); }
+function hideDeleteModal() { $('deleteModal').classList.remove('active'); }
 function confirmDeleteAllData() {
-    measurements = [];
-    exercises = [];
-    localStorage.setItem('measurements', JSON.stringify(measurements));
-    localStorage.setItem('exercises', JSON.stringify(exercises));
     hideDeleteModal();
-    updateDataTable();
-    updateExerciseDataTable();
-    updateCharts();
-    updateDaySummary();
-    alert('Alle Daten wurden gelöscht!');
+    if (commit([], [])) { loadWeightForm(); toast('Alle Daten wurden gelöscht'); }
 }
 
 // ==========================================
-// CSV Export/Import (Gewicht)
+// CSV-Export (Format unverändert)
 // ==========================================
+function csvVal(v) { return v === null || v === undefined ? '' : v; }
+function downloadCsv(csv, name) {
+    var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name + '_' + todayIso() + '.csv';
+    a.click();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+function exportCurrentCSV() { if (dataView === 'gewicht') exportCSV(); else exportExerciseCSV(); }
 function exportCSV() {
-    if (measurements.length === 0) {
-        alert('Keine Gewichtsdaten zum Exportieren vorhanden!');
-        return;
-    }
-
-    var csv = 'Datum,Gewicht (kg),Muskelanteil (%),Fettanteil (%),BMI\n';
-    measurements.forEach(function(m) {
-        csv += m.datum + ',' + m.gewicht + ',' + (m.muskelanteil !== null ? m.muskelanteil : '') + ',' + (m.fettanteil !== null ? m.fettanteil : '') + ',' + m.bmi + '\n';
-    });
-
-    var blob = new Blob([csv], { type: 'text/csv' });
-    var url = window.URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = 'gewichtsdaten_' + new Date().toISOString().split('T')[0] + '.csv';
-    a.click();
-    window.URL.revokeObjectURL(url);
+    if (!measurements.length) { toast('Keine Gewichtsdaten vorhanden.'); return; }
+    downloadCsv('Datum,Gewicht (kg),Muskelanteil (%),Fettanteil (%),BMI\n' + measurements.map(function(m) {
+        return [m.datum, m.gewicht, csvVal(m.muskelanteil), csvVal(m.fettanteil), csvVal(m.bmi)].join(',') + '\n';
+    }).join(''), 'gewichtsdaten');
 }
-
-function importCSV(event) {
-    var file = event.target.files[0];
-    if (!file) return;
-
-    var reader = new FileReader();
-    reader.onload = function(e) {
-        var text = e.target.result;
-        var lines = text.split('\n');
-
-        for (var i = 1; i < lines.length; i++) {
-            var line = lines[i].trim();
-            if (!line) continue;
-
-            var parts = line.split(',');
-            var datum = parts[0];
-            var gewicht = parts[1];
-            var muskelanteil = parts[2];
-            var fettanteil = parts[3];
-            var bmi = parts[4];
-
-            if (datum && gewicht) {
-                var parsedMuskel = parseFloat(muskelanteil);
-                var parsedFett = parseFloat(fettanteil);
-                var parsedBMI = parseFloat(bmi);
-
-                if (!muskelanteil || muskelanteil.trim() === '' || isNaN(parsedMuskel)) {
-                    parsedMuskel = getLastValidValue('muskelanteil', datum);
-                }
-                if (!fettanteil || fettanteil.trim() === '' || isNaN(parsedFett)) {
-                    parsedFett = getLastValidValue('fettanteil', datum);
-                }
-                if (!bmi || bmi.trim() === '' || isNaN(parsedBMI)) {
-                    if (settings.groesse) {
-                        var groesseM = settings.groesse / 100;
-                        parsedBMI = parseFloat(gewicht) / (groesseM * groesseM);
-                        parsedBMI = parseFloat(parsedBMI.toFixed(1));
-                    } else {
-                        parsedBMI = 0;
-                    }
-                }
-
-                var measurement = {
-                    datum: datum,
-                    gewicht: parseFloat(gewicht),
-                    muskelanteil: parsedMuskel,
-                    fettanteil: parsedFett,
-                    bmi: parsedBMI
-                };
-
-                var existingIndex = measurements.findIndex(function(m) { return m.datum === datum; });
-                if (existingIndex >= 0) {
-                    measurements[existingIndex] = measurement;
-                } else {
-                    measurements.push(measurement);
-                }
-            }
-        }
-
-        measurements.sort(function(a, b) { return new Date(a.datum) - new Date(b.datum); });
-        localStorage.setItem('measurements', JSON.stringify(measurements));
-        updateDataTable();
-        updateCharts();
-        alert('Gewichtsdaten erfolgreich importiert!');
-    };
-    reader.readAsText(file);
-    event.target.value = '';
-}
-
-// ==========================================
-// CSV Export/Import (Training)
-// ==========================================
 function exportExerciseCSV() {
-    if (exercises.length === 0) {
-        alert('Keine Trainingsdaten zum Exportieren vorhanden!');
-        return;
-    }
+    if (!exercises.length) { toast('Keine Trainingsdaten vorhanden.'); return; }
+    downloadCsv('ID,Datum,Typ,Wiederholungen,Zeitstempel\n' + exercises.map(function(e) {
+        return [e.id, e.datum, e.typ, e.wiederholungen, csvVal(e.zeitstempel)].join(',') + '\n';
+    }).join(''), 'trainingsdaten');
+}
 
-    var csv = 'ID,Datum,Typ,Wiederholungen,Zeitstempel\n';
-    exercises.forEach(function(e) {
-        csv += e.id + ',' + e.datum + ',' + e.typ + ',' + e.wiederholungen + ',' + (e.zeitstempel || '') + '\n';
+// ==========================================
+// Import: lesen -> prüfen -> anzeigen -> erst dann speichern
+// Regel: Ein Import löscht nie etwas, und jede Zeile taucht in der Zählung auf.
+// ==========================================
+function parseDate(s) {
+    s = String(s || '').trim();
+    var p = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(s), y, m, d;
+    if (p) { y = +p[1]; m = +p[2]; d = +p[3]; }
+    else {
+        p = /^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})$/.exec(s);
+        if (!p) return null;
+        d = +p[1]; m = +p[2]; y = +p[3] + (p[3].length === 2 ? 2000 : 0);
+    }
+    var t = new Date(y, m - 1, d);
+    return y >= 1950 && y <= 2100 && t.getMonth() === m - 1 && t.getDate() === d ? isoOf(t) : null;
+}
+function parseTyp(s) {
+    s = String(s || '').trim().toLowerCase();
+    return /liegest/.test(s) ? 'liegestuetze' : /kniebeug/.test(s) ? 'kniebeugen' : /hantel/.test(s) ? 'hanteltraining' : null;
+}
+function splitCsvLine(line, sep) {
+    var out = [], cur = '', quoted = false;
+    for (var i = 0; i < line.length; i++) {
+        var c = line[i];
+        if (c === '"') { if (quoted && line[i + 1] === '"') { cur += '"'; i++; } else quoted = !quoted; }
+        else if (c === sep && !quoted) { out.push(cur.trim()); cur = ''; }
+        else cur += c;
+    }
+    out.push(cur.trim());
+    return out;
+}
+
+// raw: Felder als Text oder Zahl. Schreibt nach res.
+function addMeasurement(res, raw, where) {
+    res.total++;
+    var datum = parseDate(raw.datum), g = parseNum(raw.gewicht);
+    if (!datum) { res.errors.push({ text: where + ': Datum „' + csvVal(raw.datum) + '“ nicht lesbar (' + csvVal(raw.gewicht) + ' kg)', raw: raw, where: where, add: addMeasurement }); return; }
+    if (!(g >= 20 && g <= 400)) { res.errors.push({ text: where + ': Gewicht „' + csvVal(raw.gewicht) + '“ nicht lesbar' }); return; }
+    function pct(v, name) {
+        var n = parseNum(v);
+        if (n === null || n === 0) return null;
+        if (n > 0 && n < 100) return n;
+        res.notes.push(where + ': ' + name + ' „' + v + '“ nicht lesbar, Gewicht wird übernommen');
+        return null;
+    }
+    var bmi = parseNum(raw.bmi);
+    // Fehlende Muskel-/Fettwerte bleiben leer und werden nicht als Messwert erfunden
+    res.measurements.push({ datum: datum, gewicht: g, muskelanteil: pct(raw.muskelanteil, 'Muskelanteil'), fettanteil: pct(raw.fettanteil, 'Fettanteil'), bmi: bmi > 0 ? bmi : 0 });
+}
+function addExercise(res, raw, where) {
+    res.total++;
+    var datum = parseDate(raw.datum), typ = parseTyp(raw.typ), n = parseNum(raw.wiederholungen);
+    if (!datum) { res.errors.push({ text: where + ': Datum „' + csvVal(raw.datum) + '“ nicht lesbar (' + csvVal(raw.wiederholungen) + ' ' + csvVal(raw.typ) + ')', raw: raw, where: where, add: addExercise }); return; }
+    if (!typ) { res.errors.push({ text: where + ': Übung „' + csvVal(raw.typ) + '“ unbekannt' }); return; }
+    if (!(n > 0) || n % 1) { res.errors.push({ text: where + ': Wiederholungen „' + csvVal(raw.wiederholungen) + '“ nicht lesbar' }); return; }
+    var ts = raw.zeitstempel && !isNaN(new Date(raw.zeitstempel)) ? String(raw.zeitstempel) : null;
+    res.exercises.push({ id: raw.id ? String(raw.id) : '', datum: datum, typ: typ, wiederholungen: n, zeitstempel: ts });
+}
+
+var COLUMNS = [['id', /^id$/], ['datum', /datum|^date$|^tag$/], ['gewicht', /gewicht|weight/], ['muskelanteil', /muskel/], ['fettanteil', /fett/], ['bmi', /bmi/],
+    ['typ', /^typ$|übung|uebung/], ['wiederholungen', /wiederhol|wdh|einheiten/], ['zeitstempel', /zeit/]];
+
+function parseImport(text) {
+    var res = { measurements: [], exercises: [], settings: null, errors: [], notes: [], total: 0 };
+    text = text.replace(/^\uFEFF/, '');
+    if (/^\s*[{\[]/.test(text)) {
+        var data;
+        try { data = JSON.parse(text); } catch (e) { return null; }
+        if (Array.isArray(data)) data = { measurements: data };
+        if (!Array.isArray(data.measurements) && !Array.isArray(data.exercises)) return null;
+        (data.measurements || []).forEach(function(m, i) { addMeasurement(res, m || {}, 'Messung ' + (i + 1)); });
+        (data.exercises || []).forEach(function(x, i) { addExercise(res, x || {}, 'Training ' + (i + 1)); });
+        if (data.settings && typeof data.settings === 'object') res.settings = data.settings;
+        return res;
+    }
+    var lines = text.split(/\r\n|\n|\r/), first = 0;
+    while (first < lines.length && !lines[first].trim()) first++;
+    if (first === lines.length) return null;
+    var sep = [';', '\t', ','].find(function(s) { return lines[first].indexOf(s) >= 0; });
+    if (!sep) return null;
+    var head = splitCsvLine(lines[first], sep), cols;
+    if (parseDate(head[0])) cols = ['datum', 'gewicht', 'muskelanteil', 'fettanteil', 'bmi'];            // ohne Kopfzeile
+    else if (parseDate(head[1])) cols = ['id', 'datum', 'typ', 'wiederholungen', 'zeitstempel'];
+    else {
+        cols = head.map(function(h) {
+            var c = COLUMNS.find(function(c) { return c[1].test(h.toLowerCase()); });
+            return c ? c[0] : '';
+        });
+        first++;
+    }
+    var training = cols.indexOf('typ') >= 0 && cols.indexOf('wiederholungen') >= 0;
+    if (cols.indexOf('datum') < 0 || (!training && cols.indexOf('gewicht') < 0)) return null;
+    for (var i = first; i < lines.length; i++) {
+        if (!lines[i].replace(/[;,\t\s]/g, '')) continue;
+        var parts = splitCsvLine(lines[i], sep), raw = {}, where = 'Zeile ' + (i + 1);
+        if (parts.slice(cols.length).some(Boolean)) { res.total++; res.errors.push({ text: where + ': mehr Spalten als in der Kopfzeile' }); continue; }
+        cols.forEach(function(c, k) { if (c && !(c in raw)) raw[c] = parts[k]; });
+        (training ? addExercise : addMeasurement)(res, raw, where);
+    }
+    return res;
+}
+
+// Mischt die Datei in Kopien der vorhandenen Daten.
+// useFile: bei Abweichungen gelten die Werte aus der Datei, sonst die vorhandenen.
+function mergeImport(parsed, useFile) {
+    var m = measurements.slice(), e = exercises.slice(), out = { added: 0, same: 0, filled: 0, conflicts: [] };
+    var byDatum = {}, byId = {}, content = {}, used = {};
+    m.forEach(function(x, i) { byDatum[x.datum] = i; });
+
+    parsed.measurements.forEach(function(n) {
+        if (!(n.datum in byDatum)) {
+            byDatum[n.datum] = m.length;
+            m.push(Object.assign({}, n, settings.groesse ? { bmi: calcBmi(n.gewicht) } : {}));
+            out.added++;
+            return;
+        }
+        var i = byDatum[n.datum], old = m[i], next = Object.assign({}, old), diff = [], filled = false;
+        [['gewicht', 'kg'], ['muskelanteil', '% Muskel'], ['fettanteil', '% Fett']].forEach(function(f) {
+            var k = f[0];
+            if (n[k] === null) return;                    // leere Felder überschreiben nichts
+            if (!isNum(old[k])) { next[k] = n[k]; filled = true; }
+            else if (old[k] !== n[k]) { diff.push(numDe(old[k]) + ' → ' + numDe(n[k]) + ' ' + f[1]); if (useFile) next[k] = n[k]; }
+        });
+        if (next.gewicht !== old.gewicht) next.bmi = settings.groesse ? calcBmi(next.gewicht) : n.bmi;
+        m[i] = next;
+        if (diff.length) out.conflicts.push(formatDateFull(n.datum) + ': ' + diff.join(', '));
+        else if (filled) out.filled++;
+        else out.same++;
     });
 
-    var blob = new Blob([csv], { type: 'text/csv' });
-    var url = window.URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = 'trainingsdaten_' + new Date().toISOString().split('T')[0] + '.csv';
-    a.click();
-    window.URL.revokeObjectURL(url);
+    function key(x) { return x.datum + '|' + x.typ + '|' + x.wiederholungen; }
+    e.forEach(function(x, i) { byId[x.id] = i; (content[key(x)] = content[key(x)] || []).push(i); });
+    var existing = e.length;
+    // Zuerst Einträge mit bekannter ID, damit sie nicht doppelt zugeordnet werden
+    var rest = parsed.exercises.filter(function(n) {
+        if (!n.id || !(n.id in byId)) return true;
+        var i = byId[n.id], old = e[i];
+        used[i] = true;
+        if (key(old) === key(n)) { out.same++; return false; }
+        out.conflicts.push(formatDateFull(old.datum) + ' ' + amount(old.typ, old.wiederholungen) + ' ' + exInfo(old.typ).name + ' → ' + formatDateFull(n.datum) + ' ' + amount(n.typ, n.wiederholungen) + ' ' + exInfo(n.typ).name);
+        if (useFile) e[i] = Object.assign({}, old, { datum: n.datum, typ: n.typ, wiederholungen: n.wiederholungen });
+        return false;
+    });
+    rest.forEach(function(n) {
+        // Ohne passende ID: gleicher Inhalt und gleiche Uhrzeit gilt als vorhanden. Jeder Eintrag zählt nur einmal.
+        var hit = (content[key(n)] || []).find(function(i) {
+            return !used[i] && (n.zeitstempel ? e[i].zeitstempel === n.zeitstempel : !n.id);
+        });
+        if (hit !== undefined) { used[hit] = true; out.same++; return; }
+        // Dieselbe neue ID zweimal in der Datei: beide behalten, die zweite bekommt eine eigene ID
+        var id = n.id && !(n.id in byId) ? n.id : generateId();
+        byId[id] = e.length;
+        e.push(Object.assign({}, n, { id: id }));
+        out.added++;
+    });
+    out.measurements = m;
+    out.exercises = e;
+    return out;
 }
 
-function importExerciseCSV(event) {
+var pendingImport = null, pendingUseFile = false;
+
+function importFile(event) {
     var file = event.target.files[0];
-    if (!file) return;
-
-    var reader = new FileReader();
-    reader.onload = function(e) {
-        var text = e.target.result;
-        var lines = text.split('\n');
-
-        for (var i = 1; i < lines.length; i++) {
-            var line = lines[i].trim();
-            if (!line) continue;
-
-            var parts = line.split(',');
-            var id = parts[0];
-            var datum = parts[1];
-            var typ = parts[2];
-            var wiederholungen = parseInt(parts[3]);
-            var zeitstempel = parts[4] || new Date().toISOString();
-
-            if (datum && typ && wiederholungen > 0) {
-                if (typ !== 'liegestuetze' && typ !== 'kniebeugen') continue;
-
-                var existingIndex = exercises.findIndex(function(ex) { return ex.id === id; });
-                var exercise = {
-                    id: id || generateId(),
-                    datum: datum,
-                    typ: typ,
-                    wiederholungen: wiederholungen,
-                    zeitstempel: zeitstempel
-                };
-
-                if (existingIndex >= 0) {
-                    exercises[existingIndex] = exercise;
-                } else {
-                    exercises.push(exercise);
-                }
-            }
-        }
-
-        localStorage.setItem('exercises', JSON.stringify(exercises));
-        updateExerciseDataTable();
-        updateDaySummary();
-        updateCharts();
-        alert('Trainingsdaten erfolgreich importiert!');
-    };
-    reader.readAsText(file);
     event.target.value = '';
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function(ev) {
+        var text;
+        try { text = new TextDecoder('utf-8', { fatal: true }).decode(ev.target.result); }
+        catch (e) { text = new TextDecoder('windows-1252').decode(ev.target.result); }   // z. B. aus Excel
+        showImport(parseImport(text));
+    };
+    reader.onerror = function() { toast('Die Datei konnte nicht gelesen werden.'); };
+    reader.readAsArrayBuffer(file);
 }
 
+function showImport(parsed) {
+    if (!parsed || !parsed.total) { toast('Datei nicht erkannt. Es wurde nichts geändert.'); return; }
+    pendingImport = parsed;
+    pendingUseFile = false;
+    renderImport();
+    $('importModal').classList.add('active');
+}
+function listHtml(items) {
+    return '<div class="list">' + items.map(function(t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>';
+}
+function countRow(label, n, cls) { return '<div class="count ' + (cls || '') + '"><span>' + label + '</span><span>' + n + '</span></div>'; }
+
+function renderImport() {
+    var p = pendingImport, r = mergeImport(p, pendingUseFile), changes = r.added || r.filled || (pendingUseFile && r.conflicts.length) || takesSettings(p);
+    var html = '<h2>Import prüfen</h2>' +
+        countRow('Neu', r.added) + countRow('Schon vorhanden', r.same) + countRow('Fehlende Werte ergänzt', r.filled) +
+        countRow('Abweichend', r.conflicts.length) + countRow('Nicht lesbar', p.errors.length) +
+        countRow('Einträge in der Datei', p.total, 'sum') +
+        '<p class="hint">Lesbar: ' + p.measurements.length + ' Messungen, ' + p.exercises.length + ' Trainingseinheiten</p>';
+    if (r.conflicts.length) {
+        html += '<p style="margin:14px 0 8px"><strong>Abweichende Einträge</strong> (vorhanden → Datei). Welche Werte sollen gelten?</p>' +
+            '<div class="seg"><button class="' + (pendingUseFile ? '' : 'active') + '" onclick="chooseImport(false)">Vorhandene behalten</button>' +
+            '<button class="' + (pendingUseFile ? 'active' : '') + '" onclick="chooseImport(true)">Aus der Datei</button></div>' + listHtml(r.conflicts);
+    }
+    var fixable = p.errors.filter(function(e) { return e.add; }), lost = p.errors.filter(function(e) { return !e.add; });
+    if (fixable.length) html += '<p style="margin:14px 0 8px"><strong>Datum korrigieren</strong>, sonst fehlt der Eintrag nach dem Import</p>' +
+        fixable.map(function(e) {
+            var i = p.errors.indexOf(e);
+            return '<div class="list">' + esc(e.text) + '<div class="btn-row"><input type="date" class="date" id="fix' + i + '" aria-label="Richtiges Datum">' +
+                '<button class="btn" onclick="fixImportDate(' + i + ')">Datum setzen</button></div></div>';
+        }).join('');
+    if (lost.length) html += '<p style="margin:14px 0 0"><strong>Nicht lesbar, wird nicht übernommen</strong></p>' + listHtml(lost.map(function(e) { return e.text; }));
+    if (p.notes.length) html += '<p style="margin:14px 0 0"><strong>Hinweise</strong></p>' + listHtml(p.notes);
+    html += '<div class="btn-row"><button class="btn" onclick="closeImport()">' + (changes ? 'Abbrechen' : 'Schließen') + '</button>' +
+        (changes ? '<button class="btn btn-main" onclick="confirmImport()">Übernehmen</button>' : '<span class="hint">Nichts zu übernehmen</span>') + '</div>';
+    $('importSheet').innerHTML = html;
+}
+function fixImportDate(i) {
+    var e = pendingImport.errors[i], datum = $('fix' + i).value;
+    if (!datum) { toast('Bitte ein Datum wählen.'); return; }
+    pendingImport.errors.splice(i, 1);
+    pendingImport.total--;                                 // add zählt den Eintrag erneut
+    e.add(pendingImport, Object.assign({}, e.raw, { datum: datum }), e.where);
+    renderImport();
+}
+function chooseImport(useFile) { pendingUseFile = useFile; renderImport(); }
+function closeImport() { $('importModal').classList.remove('active'); pendingImport = null; }
+function takesSettings(p) {
+    return !!(p.settings && !settings.geschlecht && !settings.groesse && (p.settings.geschlecht || p.settings.groesse));
+}
+
+var importUndo = null;
+function confirmImport() {
+    var before = { m: measurements, e: exercises, s: settings }, p = pendingImport;
+    if (takesSettings(p)) applySettings({ geschlecht: p.settings.geschlecht || '', groesse: Number(p.settings.groesse) || '' });
+    var r = mergeImport(p, pendingUseFile);
+    if (!commit(r.measurements, r.exercises)) { applySettings(before.s); closeImport(); return; }
+    // Nachzählen, was wirklich im Speicher steht
+    var savedM = JSON.parse(localStorage.getItem('measurements')).length, savedE = JSON.parse(localStorage.getItem('exercises')).length;
+    importUndo = before;
+    pendingImport = null;
+    loadWeightForm();
+    checkLegacy();
+    $('importSheet').innerHTML = '<h2>Import abgeschlossen</h2><p>Im Speicher nachgezählt:</p>' +
+        countRow('Messungen', before.m.length + ' → ' + savedM) + countRow('Trainingseinheiten', before.e.length + ' → ' + savedE) +
+        '<div class="btn-row"><button class="btn" onclick="undoImport()">Rückgängig</button><button class="btn btn-main" onclick="closeImport()">Fertig</button></div>';
+}
+function undoImport() {
+    applySettings(importUndo.s);
+    if (commit(importUndo.m, importUndo.e)) toast('Import rückgängig gemacht');
+    closeImport();
+    loadWeightForm();
+    checkLegacy();
+}
+
+// Die allererste App-Version (Oktober 2025) speicherte unter "healthData".
+// Liegt dort noch etwas, das hier fehlt, bietet die App den Import an. Der alte Eintrag bleibt stehen.
+function parseLegacy() {
+    try { return parseImport(localStorage.getItem('healthData') || ''); } catch (e) { return null; }
+}
+function checkLegacy() {
+    var p = parseLegacy();
+    $('legacyBtn').classList.toggle('hidden', !(p && mergeImport(p, false).added));
+}
+function importLegacy() { showImport(parseLegacy()); }
 
 // ==========================================
 // Datensicherung (alles in einer JSON-Datei)
@@ -1246,44 +1076,4 @@ function downloadBackup(json, filename) {
     document.body.removeChild(a);
     setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
     markBackupDone();
-}
-
-function restoreBackup(event) {
-    var file = event.target.files[0];
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function(e) {
-        var data;
-        try { data = JSON.parse(e.target.result); } catch (err) { data = null; }
-        if (!data || data.app !== 'gesundheitstracker' || !Array.isArray(data.measurements) || !Array.isArray(data.exercises)) {
-            alert('Das ist keine gültige Sicherungsdatei.');
-            event.target.value = '';
-            return;
-        }
-        var haveDates = {};
-        measurements.forEach(function(m) { haveDates[m.datum] = true; });
-        var newM = data.measurements.filter(function(m) { return m && m.datum && !haveDates[m.datum]; });
-        var haveIds = {};
-        exercises.forEach(function(x) { haveIds[x.id] = true; });
-        var newE = data.exercises.filter(function(x) { return x && x.id && !haveIds[x.id]; });
-
-        measurements = measurements.concat(newM);
-        exercises = exercises.concat(newE);
-        localStorage.setItem('measurements', JSON.stringify(measurements));
-        localStorage.setItem('exercises', JSON.stringify(exercises));
-
-        if (data.settings && !settings.geschlecht && !settings.groesse) {
-            settings = data.settings;
-            localStorage.setItem('settings', JSON.stringify(settings));
-            var g = document.getElementById('geschlecht'); if (g) g.value = settings.geschlecht || '';
-            var h = document.getElementById('groesse'); if (h) h.value = settings.groesse || '';
-        }
-
-        updateCharts();
-        updateDataTable();
-        updateExerciseDataTable();
-        event.target.value = '';
-        alert('Wiederhergestellt: ' + newM.length + ' Messungen und ' + newE.length + ' Trainings ergänzt.');
-    };
-    reader.readAsText(file);
 }
