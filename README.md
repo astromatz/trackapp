@@ -9,7 +9,7 @@ Eine Progressive Web App (PWA) zum lokalen Erfassen von Körperwerten und tägli
 ### ⚖️ Körperwerte & Gesundheit
 - **Messwerte:** Erfassung von Gewicht (kg), optional Muskelanteil (%) und Fettanteil (%).
 - **Automatische Berechnung:** Ermittlung des Body-Mass-Index (BMI) basierend auf deinen hinterlegten Einstellungen.
-- **Verlaufsdiagramme:** Interaktive Verläufe über 7 Tage, 30 Tage, 3 Monate, 1 Jahr oder frei wählbare Zeiträume.
+- **Verlaufsdiagramme:** Interaktive Verläufe über 7 Tage, 30 Tage, 3 Monate, das laufende Jahr (ab 1. Januar), 1 Jahr oder frei wählbare Zeiträume.
 - **Gesunder Bereich:** Muskelanteil, Fettanteil und BMI als Halbkreis-Anzeige. Der grüne mittlere Teil ist der gesunde Bereich, darunter steht der Abstand in Worten. Antippen öffnet den Verlauf.
 - **Herkunft der Bereiche:** BMI 18,5 bis 24,9 nach WHO. Muskel- und Fettanteil sind feste Richtwerte je Geschlecht ohne Altersbezug (siehe „Offene Punkte“).
 
@@ -81,7 +81,7 @@ trackapp/
 
 ## 🔧 Technische Hinweise
 
-- Aktuell: Version 11, Cache `gesundheitstracker-v12` (`sw.js`). Bei jeder Änderung beide Nummern erhöhen.
+- Aktuell: Version 12, Cache `gesundheitstracker-v13` (`sw.js`). Bei jeder Änderung beide Nummern erhöhen.
 - Die Schlüssel im `localStorage` (`measurements`, `exercises`, `settings`, `lastBackup`, `lastBackupPrompt`) nicht umbenennen, sonst sind die Daten weg.
 - Hanteltraining: Typ `hanteltraining`, `wiederholungen` ist die Zahl der Einheiten. Versionen bis 10 zeigen solche Einträge als Kniebeugen an.
 

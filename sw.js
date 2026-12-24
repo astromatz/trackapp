@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gesundheitstracker-v12';
+const CACHE_NAME = 'gesundheitstracker-v13';
 const urlsToCache = [
   './',
   './index.html',

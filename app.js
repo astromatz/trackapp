@@ -422,6 +422,8 @@ function applyCustomRange() {
     updateCharts();
 }
 function getDateRange() {
+    // Laufendes Jahr: 1. Januar bis heute
+    if (!customRange && currentTimeRange === 'ytd') return { start: todayIso().slice(0, 4) + '-01-01', end: todayIso() };
     return customRange || { start: addDays(todayIso(), 1 - currentTimeRange), end: todayIso() };
 }
 function inRange(list) {
@@ -499,6 +501,8 @@ function updateBody(b) {
 }
 
 function updateCharts() {
+    $('ytdBtn').textContent = todayIso().slice(0, 4);
+    $('ytdBtn').setAttribute('aria-label', 'Laufendes Jahr ' + todayIso().slice(0, 4));
     if (!$('ergebnisse').classList.contains('active')) return;
     var data = inRange(measurements);
     var last = data[data.length - 1];
