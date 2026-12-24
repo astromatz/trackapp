@@ -627,7 +627,20 @@ function pctCell(value, carried) {
     return '<span>–</span>';
 }
 
+// Einträge mit ungültigem Datum (z. B. 2025-09-292) bleiben erhalten und lassen sich hier korrigieren
+function updateBadDates() {
+    function bad(x) { return !parseDate(x.datum); }
+    function row(x, text, fn, key) {
+        return '<div class="unit"><span class="t">„' + esc(x.datum) + '“, ' + esc(text) + '</span><button class="btn" style="width:auto" data-key="' + esc(key) + '" onclick="' + fn + '(this.dataset.key)">Korrigieren</button></div>';
+    }
+    var html = measurements.filter(bad).map(function(m) { return row(m, de(m.gewicht) + ' kg', 'editMeasurement', m.datum); }).join('') +
+        exercises.filter(bad).map(function(e) { return row(e, amount(e.typ, e.wiederholungen) + ' ' + exInfo(e.typ).name, 'editExercise', e.id); }).join('');
+    $('badDates').classList.toggle('hidden', !html);
+    $('badDates').innerHTML = '<strong>Ungültiges Datum</strong>' + html;
+}
+
 function updateDataTable() {
+    updateBadDates();
     var carried = {}, muskel = null, fett = null;
     measurements.slice().sort(byDate).forEach(function(m) {
         if (isNum(m.muskelanteil)) muskel = m.muskelanteil;
@@ -657,6 +670,7 @@ function onMeasurementClick(ev) {
 }
 
 function updateExerciseDataTable() {
+    updateBadDates();
     renderMonths($('exerciseTableContainer'), filterByRange(exercises.slice().sort(newestFirst)),
         '<div class="grid t th"><span>Tag</span><span>Liegestütze</span><span>Kniebeugen</span><span>Hanteln</span></div>',
         function(list) {
@@ -749,8 +763,8 @@ function splitCsvLine(line, sep) {
 function addMeasurement(res, raw, where) {
     res.total++;
     var datum = parseDate(raw.datum), g = parseNum(raw.gewicht);
-    if (!datum) { res.errors.push(where + ': Datum „' + csvVal(raw.datum) + '“ nicht lesbar'); return; }
-    if (!(g >= 20 && g <= 400)) { res.errors.push(where + ': Gewicht „' + csvVal(raw.gewicht) + '“ nicht lesbar'); return; }
+    if (!datum) { res.errors.push({ text: where + ': Datum „' + csvVal(raw.datum) + '“ nicht lesbar (' + csvVal(raw.gewicht) + ' kg)', raw: raw, where: where, add: addMeasurement }); return; }
+    if (!(g >= 20 && g <= 400)) { res.errors.push({ text: where + ': Gewicht „' + csvVal(raw.gewicht) + '“ nicht lesbar' }); return; }
     function pct(v, name) {
         var n = parseNum(v);
         if (n === null || n === 0) return null;
@@ -765,9 +779,9 @@ function addMeasurement(res, raw, where) {
 function addExercise(res, raw, where) {
     res.total++;
     var datum = parseDate(raw.datum), typ = parseTyp(raw.typ), n = parseNum(raw.wiederholungen);
-    if (!datum) { res.errors.push(where + ': Datum „' + csvVal(raw.datum) + '“ nicht lesbar'); return; }
-    if (!typ) { res.errors.push(where + ': Übung „' + csvVal(raw.typ) + '“ unbekannt'); return; }
-    if (!(n > 0) || n % 1) { res.errors.push(where + ': Wiederholungen „' + csvVal(raw.wiederholungen) + '“ nicht lesbar'); return; }
+    if (!datum) { res.errors.push({ text: where + ': Datum „' + csvVal(raw.datum) + '“ nicht lesbar (' + csvVal(raw.wiederholungen) + ' ' + csvVal(raw.typ) + ')', raw: raw, where: where, add: addExercise }); return; }
+    if (!typ) { res.errors.push({ text: where + ': Übung „' + csvVal(raw.typ) + '“ unbekannt' }); return; }
+    if (!(n > 0) || n % 1) { res.errors.push({ text: where + ': Wiederholungen „' + csvVal(raw.wiederholungen) + '“ nicht lesbar' }); return; }
     var ts = raw.zeitstempel && !isNaN(new Date(raw.zeitstempel)) ? String(raw.zeitstempel) : null;
     res.exercises.push({ id: raw.id ? String(raw.id) : '', datum: datum, typ: typ, wiederholungen: n, zeitstempel: ts });
 }
@@ -808,7 +822,7 @@ function parseImport(text) {
     for (var i = first; i < lines.length; i++) {
         if (!lines[i].replace(/[;,\t\s]/g, '')) continue;
         var parts = splitCsvLine(lines[i], sep), raw = {}, where = 'Zeile ' + (i + 1);
-        if (parts.slice(cols.length).some(Boolean)) { res.total++; res.errors.push(where + ': mehr Spalten als in der Kopfzeile'); continue; }
+        if (parts.slice(cols.length).some(Boolean)) { res.total++; res.errors.push({ text: where + ': mehr Spalten als in der Kopfzeile' }); continue; }
         cols.forEach(function(c, k) { if (c && !(c in raw)) raw[c] = parts[k]; });
         (training ? addExercise : addMeasurement)(res, raw, where);
     }
@@ -907,17 +921,33 @@ function renderImport() {
     var html = '<h2>Import prüfen</h2>' +
         countRow('Neu', r.added) + countRow('Schon vorhanden', r.same) + countRow('Fehlende Werte ergänzt', r.filled) +
         countRow('Abweichend', r.conflicts.length) + countRow('Nicht lesbar', p.errors.length) +
-        countRow('Einträge in der Datei', p.total, 'sum');
+        countRow('Einträge in der Datei', p.total, 'sum') +
+        '<p class="hint">Lesbar: ' + p.measurements.length + ' Messungen, ' + p.exercises.length + ' Trainingseinheiten</p>';
     if (r.conflicts.length) {
         html += '<p style="margin:14px 0 8px"><strong>Abweichende Einträge</strong> (vorhanden → Datei). Welche Werte sollen gelten?</p>' +
             '<div class="seg"><button class="' + (pendingUseFile ? '' : 'active') + '" onclick="chooseImport(false)">Vorhandene behalten</button>' +
             '<button class="' + (pendingUseFile ? 'active' : '') + '" onclick="chooseImport(true)">Aus der Datei</button></div>' + listHtml(r.conflicts);
     }
-    if (p.errors.length) html += '<p style="margin:14px 0 0"><strong>Nicht lesbar, wird nicht übernommen</strong></p>' + listHtml(p.errors);
+    var fixable = p.errors.filter(function(e) { return e.add; }), lost = p.errors.filter(function(e) { return !e.add; });
+    if (fixable.length) html += '<p style="margin:14px 0 8px"><strong>Datum korrigieren</strong>, sonst fehlt der Eintrag nach dem Import</p>' +
+        fixable.map(function(e) {
+            var i = p.errors.indexOf(e);
+            return '<div class="list">' + esc(e.text) + '<div class="btn-row"><input type="date" class="date" id="fix' + i + '" aria-label="Richtiges Datum">' +
+                '<button class="btn" onclick="fixImportDate(' + i + ')">Datum setzen</button></div></div>';
+        }).join('');
+    if (lost.length) html += '<p style="margin:14px 0 0"><strong>Nicht lesbar, wird nicht übernommen</strong></p>' + listHtml(lost.map(function(e) { return e.text; }));
     if (p.notes.length) html += '<p style="margin:14px 0 0"><strong>Hinweise</strong></p>' + listHtml(p.notes);
     html += '<div class="btn-row"><button class="btn" onclick="closeImport()">' + (changes ? 'Abbrechen' : 'Schließen') + '</button>' +
         (changes ? '<button class="btn btn-main" onclick="confirmImport()">Übernehmen</button>' : '<span class="hint">Nichts zu übernehmen</span>') + '</div>';
     $('importSheet').innerHTML = html;
+}
+function fixImportDate(i) {
+    var e = pendingImport.errors[i], datum = $('fix' + i).value;
+    if (!datum) { toast('Bitte ein Datum wählen.'); return; }
+    pendingImport.errors.splice(i, 1);
+    pendingImport.total--;                                 // add zählt den Eintrag erneut
+    e.add(pendingImport, Object.assign({}, e.raw, { datum: datum }), e.where);
+    renderImport();
 }
 function chooseImport(useFile) { pendingUseFile = useFile; renderImport(); }
 function closeImport() { $('importModal').classList.remove('active'); pendingImport = null; }

@@ -169,6 +169,8 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
 .count.sum { font-weight: 700; border-top: 2px solid var(--ink); }
 .list { font-size: 14px; background: var(--fill); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; max-height: 150px; overflow-y: auto; }
 .list div + div { margin-top: 6px; }
+.list .btn { background: #fff; color: var(--k-text); }
+.list .date { width: 100%; }
 .install-prompt { display: none; }
 .install-prompt.show { display: block; margin-top: 16px; }
 .version-label { text-align: center; font-size: 13px; color: var(--muted); padding: 10px 0; }
@@ -287,6 +289,7 @@ button.grid { min-height: 44px; border-top: 1px solid var(--line); }
     <div class="head"><h1>Daten</h1></div>
     <div class="seg"><button id="switchGewicht" class="active" onclick="switchDataView('gewicht')">Gewicht</button><button id="switchTraining" onclick="switchDataView('training')">Training</button></div>
     <div class="seg"><button class="range-btn active" data-range="30" onclick="setDataRange(30)">30 Tage</button><button class="range-btn" data-range="90" onclick="setDataRange(90)">3 Monate</button><button class="range-btn" data-range="0" onclick="setDataRange(0)">Alle</button></div>
+    <div id="badDates" class="card hidden"></div>
     <div id="dataViewGewicht"><div id="dataTableContainer"></div></div>
     <div id="dataViewTraining" class="hidden"><div id="exerciseTableContainer"></div></div>
     <div class="btn-row">
