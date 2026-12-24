@@ -10,20 +10,22 @@ Eine Progressive Web App (PWA) zum lokalen Erfassen von Körperwerten und tägli
 - **Messwerte:** Erfassung von Gewicht (kg), optional Muskelanteil (%) und Fettanteil (%).
 - **Automatische Berechnung:** Ermittlung des Body-Mass-Index (BMI) basierend auf deinen hinterlegten Einstellungen.
 - **Verlaufsdiagramme:** Interaktive Verläufe über 7 Tage, 30 Tage, 3 Monate, 1 Jahr oder frei wählbare Zeiträume.
-- **Referenzbereiche:** Visuelle Einordnung nach WHO-Standards für gesunde Richtwerte.
+- **Gesunder Bereich:** Muskelanteil, Fettanteil und BMI als Halbkreis-Anzeige. Der grüne mittlere Teil ist der gesunde Bereich, darunter steht der Abstand in Worten. Antippen öffnet den Verlauf.
+- **Herkunft der Bereiche:** BMI 18,5 bis 24,9 nach WHO. Muskel- und Fettanteil sind feste Richtwerte je Geschlecht ohne Altersbezug (siehe „Offene Punkte“).
 
-### 💪 Training & Übungserfassung (Neu)
-- **Übungen:** Erfassung von Liegestützen und Kniebeugen.
+### 💪 Training & Übungserfassung
+- **Übungen:** Liegestütze und Kniebeugen mit Wiederholungen, Hanteltraining als Einheit mit einem Tipp.
 - **Mehrere Einheiten pro Tag:** Mehrere Trainingsdurchgänge am selben Tag erfassbar; Wiederholungen werden tagesbasiert automatisch kumuliert.
 - **Komfortable Eingabe:** Schnelle Mengenauswahl über Stepper-Buttons (±1 und ±5 Wiederholungen).
 - **Rückwirkende Pflege:** Beliebiges Datum wählbar, um vergangene Trainingstage nachzutragen oder bestehende Einträge zu korrigieren.
-- **Trainingsvisualisierung:** Eigene Verlaufsdiagramme für die tägliche Gesamtzahl absolvierter Wiederholungen.
+- **Trainingsvisualisierung:** Eigene Verlaufsdiagramme für die Gesamtzahl pro Tag, bei langen Zeiträumen pro Monat.
 
 ### 💾 Datenmanagement & Privatsphäre
 - **100 % lokal (Datenschutz):** Alle Daten verbleiben ausschließlich im `localStorage` deines Browsers. Es findet keine Übertragung an externe Server oder Clouds statt.
 - **Keine fremden Server:** Die App verbindet sich nur mit GitHub, wo sie gehostet ist. GitHub sieht dabei wie jeder Hoster die IP-Adresse. Die Diagramm-Bibliothek liegt im Repo und wird nicht von einem CDN geladen.
 - **Getrennte Datenhaltung:** Trainingsdaten (`exercises`) und Messwerte (`measurements`) werden unabhängig voneinander verwaltet, sodass historische Gewichtsdaten unberührt bleiben.
-- **CSV-Import & CSV-Export:** Getrennter Datenexport und -import im CSV-Format zur Datensicherung oder für Analysen in Tabellenkalkulationen.
+- **CSV-Export:** Gewicht und Training getrennt, z. B. für Tabellenkalkulationen.
+- **Import mit Prüfung:** Ein Knopf für Gewichts-CSV, Trainings-CSV und Sicherungsdateien, auch aus Excel (Semikolon, Dezimalkomma, TT.MM.JJJJ). Vor dem Speichern zeigt die App, was neu, vorhanden, abweichend oder nicht lesbar ist. Ein Import löscht nichts und lässt sich direkt danach rückgängig machen. Fehlende Muskel- und Fettwerte bleiben leer.
 - **Offline-Fähigkeit:** Dank Service Worker voll funktionsfähig ohne aktive Internetverbindung.
 
 ---
@@ -71,6 +73,18 @@ trackapp/
 ├── icon-192.png      # PWA-Icon Android (192x192)
 └── icon-512.png      # PWA-Icon hochauflösend (512x512)
 ```
+
+---
+
+## 🔧 Technische Hinweise
+
+- Aktuell: Version 11, Cache `gesundheitstracker-v12` (`sw.js`). Bei jeder Änderung beide Nummern erhöhen.
+- Die Schlüssel im `localStorage` (`measurements`, `exercises`, `settings`, `lastBackup`, `lastBackupPrompt`) nicht umbenennen, sonst sind die Daten weg.
+- Hanteltraining: Typ `hanteltraining`, `wiederholungen` ist die Zahl der Einheiten. Versionen bis 10 zeigen solche Einträge als Kniebeugen an.
+
+## 📌 Offene Punkte
+
+- Die Richtwerte für Muskel- und Fettanteil berücksichtigen das Alter nicht.
 
 ---
 
