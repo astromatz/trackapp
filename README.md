@@ -95,8 +95,8 @@ In Prozent des Körpergewichts, in `app.js` unter `MUSCLE_RANGES` und `FAT_RANGE
 | 40 bis 59 | 11 bis 21,9 | 23 bis 33,9 | 33,1 bis 39,1 | 24,1 bis 30,1 |
 | ab 60 | 13 bis 24,9 | 24 bis 35,9 | 32,9 bis 38,9 | 23,9 bis 29,9 |
 
-- **Fettanteil:** Gallagher u. a. 2000, American Journal of Clinical Nutrition 72, 694–701 (20 bis 79 Jahre).
-- **Muskelanteil:** Skelettmuskelanteil nach der Anleitung der Körperanalysewaage Omron HBF-510 (18 bis 80 Jahre). Waagen, die die gesamte Muskelmasse anzeigen (oft 60 bis 80 %), passen nicht zu dieser Skala.
+- **Fettanteil:** Gallagher u. a. 2000, American Journal of Clinical Nutrition 72, 694–701 (20 bis 79 Jahre), übernommen aus der Tabelle in der Anleitung der Omron HBF-516.
+- **Muskelanteil:** Skelettmuskelanteil nach der Anleitung der Körperanalysewaage Omron HBF-516 (18 bis 80 Jahre). Waagen, die die gesamte Muskelmasse anzeigen (oft 60 bis 80 %), passen nicht zu dieser Skala.
 - Es zählt das Alter, das im Jahr der letzten Messung erreicht wird. Außerhalb der genannten Altersspannen gilt die nächstgelegene Gruppe.
 
 ---
